@@ -77,8 +77,7 @@ service cloud.firestore {
    function joiningOpen() {
     let tournament = get(tournamentPath(id)).data;
     return tournament.status == 'open' &&
-     (!tournament.get('scheduled', false) ||
-      request.time < tournament.startAt + duration.value(7 * tournament.firstLegEnd, 'd'));
+     (!('startAt' in tournament) || request.time < tournament.startAt);
    }
    function pendingJoin(d) {
     return d.keys().hasOnly(['name','status','requestedAt']) &&
@@ -102,9 +101,7 @@ service cloud.firestore {
    match /members/{uid} {
     allow read: if signed() && (tournamentOpen(id) || managesTournaments());
     allow create: if managesTournaments() &&
-     (!get(tournamentPath(id)).data.get('scheduled', false) ||
-      (get(tournamentPath(id)).data.startDate is string &&
-       request.time < get(tournamentPath(id)).data.startAt + duration.value(7 * get(tournamentPath(id)).data.firstLegEnd, 'd'))) &&
+     (!('startAt' in get(tournamentPath(id)).data) || request.time < get(tournamentPath(id)).data.startAt) &&
      request.resource.data.keys().hasOnly(['name']) && request.resource.data.name is string &&
      request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 64;
    }
@@ -165,13 +162,18 @@ service cloud.firestore {
     request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','scheduled','startDate','firstLegEnd','startAt']) &&
     (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['scheduled','startDate','firstLegEnd','startAt']) ||
      (!resource.data.get('scheduled', false) && request.resource.data.scheduled == true &&
+      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['scheduled','firstLegEnd']) &&
       request.resource.data.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
       request.resource.data.firstLegEnd is int && request.resource.data.firstLegEnd > 0 &&
       request.resource.data.startAt is timestamp) ||
+     (!resource.data.get('scheduled', false) &&
+      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['startDate','startAt']) &&
+      request.resource.data.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+      request.resource.data.startAt is timestamp && request.time < request.resource.data.startAt) ||
      (resource.data.get('scheduled', false) &&
       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['firstLegEnd']) &&
       request.resource.data.firstLegEnd > resource.data.firstLegEnd &&
-      request.time < resource.data.startAt + duration.value(7 * resource.data.firstLegEnd, 'd')));
+      request.time < resource.data.startAt));
   }
   function signed() { return request.auth != null; }
   function participant(d) { return signed() && (request.auth.uid == d.playerOneId || request.auth.uid == d.playerTwoId); }

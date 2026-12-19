@@ -652,3 +652,19 @@ it('lets players request a tournament place and requires staff approval with mem
   await assertSucceeds(approval.commit())
   await assertFails(setDoc(request(player), { name: 'Di nuovo', status: 'pending', requestedAt: serverTimestamp() }))
 })
+
+it('closes tournament enrollment at the configured start date before or after calendar creation', async () => {
+  const managerId = 'dated-manager'
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore()
+    await setDoc(doc(db, 'tournamentRoles', managerId), { role: 'manager' })
+    await setDoc(doc(db, 'tournaments', 'dated-future'), { name: 'Futura', status: 'open', createdBy: managerId, createdAt: new Date(), scheduled: false, startDate: '2099-01-01', startAt: new Date('2099-01-01') })
+    await setDoc(doc(db, 'tournaments', 'dated-started'), { name: 'Iniziata', status: 'open', createdBy: managerId, createdAt: new Date(), scheduled: false, startDate: '2020-01-01', startAt: new Date('2020-01-01') })
+  })
+  const manager = environment.authenticatedContext(managerId).firestore()
+  const player = environment.authenticatedContext('dated-player').firestore()
+  await assertSucceeds(setDoc(doc(player, 'tournaments', 'dated-future', 'joinRequests', 'dated-player'), { name: 'PG', status: 'pending', requestedAt: serverTimestamp() }))
+  await assertFails(setDoc(doc(player, 'tournaments', 'dated-started', 'joinRequests', 'dated-player'), { name: 'PG', status: 'pending', requestedAt: serverTimestamp() }))
+  await assertFails(setDoc(doc(manager, 'tournaments', 'dated-started', 'members', 'dated-player'), { name: 'PG' }))
+  await assertSucceeds(setDoc(doc(manager, 'tournaments', 'dated-future', 'members', 'dated-player'), { name: 'PG' }))
+})

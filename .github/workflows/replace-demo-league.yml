@@ -1,13 +1,8 @@
-name: Seed demo league
+name: Replace demo league
 on:
   workflow_dispatch:
-    inputs:
-      date:
-        description: First match week (YYYY-MM-DD)
-        required: true
-        type: string
 jobs:
-  seed:
+  replace:
     runs-on: ubuntu-latest
     environment: GATypeLine
     permissions:
@@ -21,6 +16,4 @@ jobs:
       - uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_GANEWTYPELINE }}
-      - run: node functions/scripts/seedDemoLeague.js
-        env:
-          LEAGUE_DATE: ${{ inputs.date }}
+      - run: node functions/scripts/replaceDemoLeague.js
