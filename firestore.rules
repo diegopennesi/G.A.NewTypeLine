@@ -74,6 +74,31 @@ service cloud.firestore {
       getAfter(/databases/$(database)/documents/tournaments/$(id)/matches/$(request.resource.data.matchId)).data,
       request.resource.data.action);
    }
+   function joiningOpen() {
+    let tournament = get(tournamentPath(id)).data;
+    return tournament.status == 'open' &&
+     (!tournament.get('scheduled', false) ||
+      request.time < tournament.startAt + duration.value(7 * tournament.firstLegEnd, 'd'));
+   }
+   function pendingJoin(d) {
+    return d.keys().hasOnly(['name','status','requestedAt']) &&
+     d.status == 'pending' && d.name is string && d.name.size() > 0 && d.name.size() <= 64 &&
+     d.requestedAt == request.time;
+   }
+   match /joinRequests/{uid} {
+    allow get: if signed() && (request.auth.uid == uid || managesTournaments());
+    allow list: if managesTournaments();
+    allow create: if signed() && request.auth.uid == uid && joiningOpen() && !leagueMember(id, uid) && pendingJoin(request.resource.data);
+    allow update: if signed() && (
+     (request.auth.uid == uid && resource.data.status == 'rejected' && joiningOpen() &&
+      !leagueMember(id, uid) && pendingJoin(request.resource.data)) ||
+     (managesTournaments() && resource.data.status == 'pending' &&
+      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','decidedBy','decidedAt']) &&
+      request.resource.data.status in ['approved','rejected'] &&
+      request.resource.data.decidedBy == request.auth.uid && request.resource.data.decidedAt == request.time &&
+      (request.resource.data.status != 'approved' ||
+       existsAfter(/databases/$(database)/documents/tournaments/$(id)/members/$(uid)))));
+   }
    match /members/{uid} {
     allow read: if signed() && (tournamentOpen(id) || managesTournaments());
     allow create: if managesTournaments() &&

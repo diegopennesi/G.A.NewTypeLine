@@ -1,8 +1,9 @@
-import { collection, doc, onSnapshot, runTransaction, serverTimestamp, writeBatch, type Timestamp, type Transaction, type DocumentData } from 'firebase/firestore'
+import { collection, doc, onSnapshot, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch, type Timestamp, type Transaction, type DocumentData } from 'firebase/firestore'
 import { getFirestoreService } from './firestoreService'
 import { roundRobin, type ScheduledFixture } from './leagueSchedule'
 
 export type LeagueMember = { id: string; name: string }
+export type JoinRequest = { id: string; name: string; status: 'pending' | 'approved' | 'rejected'; requestedAt: Timestamp; decidedAt?: Timestamp; decidedBy?: string }
 export type MatchReview = { by: string; winnerId: string; homeVp: number; awayVp: number; squad: string[]; deck: string[]; squadName?: string; deckName?: string; walkover?: boolean; submittedAt?: Timestamp }
 export type LeagueMatch = ScheduledFixture & { walkoverAt?: Timestamp } & { status: 'scheduled' | 'pending' | 'approved'; review?: MatchReview; approvedAt?: Timestamp }
 export type LeagueLineup = { uid: string; squad: string[]; deck: string[]; squadName: string; deckName: string }
@@ -19,12 +20,32 @@ export function watchMembers(id: string, onValue: (value: LeagueMember[]) => voi
 export function watchMatches(id: string, onValue: (value: LeagueMatch[]) => void, onError: (error: Error) => void) {
   return onSnapshot(collection(db(), 'tournaments', id, 'matches'), snap => onValue(snap.docs.map(item => ({ ...item.data(), id: item.id } as LeagueMatch)).sort((a,b) => a.week - b.week || a.id.localeCompare(b.id))), onError)
 }
-export async function addMember(id: string, uid: string, name: string) {
+export function watchOwnJoinRequest(id: string, uid: string, onValue: (value: JoinRequest | null) => void, onError: (error: Error) => void) {
+  return onSnapshot(doc(db(), 'tournaments', id, 'joinRequests', uid), snapshot =>
+    onValue(snapshot.exists() ? { id: uid, ...snapshot.data() } as JoinRequest : null), onError)
+}
+export function watchJoinRequests(id: string, onValue: (value: JoinRequest[]) => void, onError: (error: Error) => void) {
+  return onSnapshot(collection(db(), 'tournaments', id, 'joinRequests'), snapshot => onValue(snapshot.docs
+    .map(item => ({ id: item.id, ...item.data() } as JoinRequest))
+    .filter(item => item.status === 'pending').sort((a, b) => a.requestedAt?.toMillis() - b.requestedAt?.toMillis())), onError)
+}
+export async function requestJoin(id: string, uid: string, name: string) {
+  const displayName = name.trim()
+  if (!displayName || displayName.length > 64) throw new Error('Indica un nome valido per il torneo.')
+  await setDoc(doc(db(), 'tournaments', id, 'joinRequests', uid), { name: displayName, status: 'pending', requestedAt: serverTimestamp() })
+}
+export async function rejectJoinRequest(id: string, uid: string, staffUid: string) {
+  await updateDoc(doc(db(), 'tournaments', id, 'joinRequests', uid), {
+    status: 'rejected', decidedBy: staffUid, decidedAt: serverTimestamp(),
+  })
+}
+export async function addMember(id: string, uid: string, name: string, approvedBy?: string) {
   if (!uid.trim() || !name.trim()) throw new Error('Inserisci UID e nome del giocatore.')
   await runTransaction(db(), async transaction => {
     const tournament = await transaction.get(doc(db(), 'tournaments', id))
     if (tournament.data()?.scheduled) throw new Error('Usa la funzione di iscrizione tardiva.')
     transaction.set(doc(db(), 'tournaments', id, 'members', uid.trim()), { name: name.trim() })
+    if (approvedBy) transaction.update(doc(db(), 'tournaments', id, 'joinRequests', uid.trim()), { status: 'approved', decidedBy: approvedBy, decidedAt: serverTimestamp() })
   })
 }
 export async function startLeague(id: string, members: LeagueMember[], startDate: string) {
@@ -36,7 +57,7 @@ export async function startLeague(id: string, members: LeagueMember[], startDate
   batch.update(doc(db(), 'tournaments', id), { scheduled: true, startDate, firstLegEnd: Math.max(...fixtures.filter(item => item.leg === 1).map(item => item.week)), startAt: new Date(`${startDate}T12:00:00Z`) })
   await batch.commit()
 }
-export async function addLateMember(id: string, uid: string, name: string, members: LeagueMember[], matches: LeagueMatch[], startDate: string) {
+export async function addLateMember(id: string, uid: string, name: string, members: LeagueMember[], matches: LeagueMatch[], startDate: string, approvedBy?: string) {
   const target = uid.trim()
   if (!target || !name.trim() || members.some(item => item.id === target)) throw new Error('Controlla UID e nome.')
   const currentWeek = Math.max(1, Math.floor((Date.now() - weekDate(startDate, 1).getTime()) / 604800000) + 1)
@@ -45,6 +66,7 @@ export async function addLateMember(id: string, uid: string, name: string, membe
   if (matches.length + members.length * 2 > 400) throw new Error('Calendario troppo grande per un solo aggiornamento.')
   const batch = writeBatch(db())
   batch.set(doc(db(), 'tournaments', id, 'members', target), { name: name.trim() })
+  if (approvedBy) batch.update(doc(db(), 'tournaments', id, 'joinRequests', target), { status: 'approved', decidedBy: approvedBy, decidedAt: serverTimestamp() })
   batch.update(doc(db(), 'tournaments', id), { firstLegEnd: firstEnd + members.length })
   const shift = members.length
   matches.filter(item => item.leg === 2).forEach(item => batch.update(doc(db(), 'tournaments', id, 'matches', item.id), { week: item.week + shift, walkoverAt: weekDate(startDate, item.week + shift + 2) }))

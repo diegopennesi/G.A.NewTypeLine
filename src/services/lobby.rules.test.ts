@@ -630,3 +630,25 @@ it('lets staff play and keeps an immutable audit of approved results and correct
   await assertFails(setDoc(event(stranger, 'forged'), { matchId: 'a-1-0', action: 'corrected', by: 'league-stranger', at: serverTimestamp(), reason: 'falso', before: approved, after: corrected }))
   expect((await getDoc(fixture(manager))).data()?.review.winnerId).toBe('league-admin')
 })
+
+it('lets players request a tournament place and requires staff approval with membership', async () => {
+  const id = 'league-join-rules'
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore()
+    await setDoc(doc(db, 'tournamentRoles', 'join-manager'), { role: 'manager' })
+    await setDoc(doc(db, 'tournaments', id), { name: 'Lega aperta', status: 'open', createdBy: 'join-manager', createdAt: new Date() })
+  })
+  const manager = environment.authenticatedContext('join-manager').firestore()
+  const player = environment.authenticatedContext('join-player').firestore()
+  const stranger = environment.authenticatedContext('join-stranger').firestore()
+  const request = (db: typeof player) => doc(db, 'tournaments', id, 'joinRequests', 'join-player')
+  await assertFails(setDoc(request(stranger), { name: 'Intruso', status: 'pending', requestedAt: serverTimestamp() }))
+  await assertSucceeds(setDoc(request(player), { name: 'Giocatore', status: 'pending', requestedAt: serverTimestamp() }))
+  await assertFails(updateDoc(request(player), { status: 'approved', decidedBy: 'join-player', decidedAt: serverTimestamp() }))
+  await assertFails(updateDoc(request(manager), { status: 'approved', decidedBy: 'join-manager', decidedAt: serverTimestamp() }))
+  const approval = writeBatch(manager)
+  approval.set(doc(manager, 'tournaments', id, 'members', 'join-player'), { name: 'Giocatore' })
+  approval.update(request(manager), { status: 'approved', decidedBy: 'join-manager', decidedAt: serverTimestamp() })
+  await assertSucceeds(approval.commit())
+  await assertFails(setDoc(request(player), { name: 'Di nuovo', status: 'pending', requestedAt: serverTimestamp() }))
+})
