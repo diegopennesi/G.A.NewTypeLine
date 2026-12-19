@@ -6,8 +6,8 @@
 .tournament-code-form,.tournament-create form{display:grid;gap:.75rem;width:100%;max-width:28rem;padding-top:.7rem}
 .tournament-code-panel:not([open]),.tournament-admins:not([open]){padding-block:.35rem}
 .tournament-create{width:100%;padding:.4rem .8rem;border:1px solid var(--hangar-control-border);border-radius:.4rem;background:var(--hangar-deck)}
-.tournament-list{width:100%;margin:0;padding:0;list-style:none}
-.tournament-list li{padding:.75rem 0;border-top:1px solid var(--hangar-border);gap:.6rem}
+.tournament-list{display:grid;width:100%;margin:0;padding:0;list-style:none}
+.tournament-list li{display:flex;align-items:center;flex-wrap:wrap;padding:.75rem 0;border-top:1px solid var(--hangar-border);gap:.6rem}
 .tournament-list li.is-active{background:var(--hangar-selected)}
 .tournament-list li>div:first-child{min-width:12rem;flex:1 1 12rem}
 .tournament-list small{display:block;color:var(--hangar-muted);font-size:.8rem;margin-top:.25rem}
