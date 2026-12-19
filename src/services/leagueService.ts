@@ -1,4 +1,4 @@
-import { collection, doc, onSnapshot, runTransaction, serverTimestamp, writeBatch, type Timestamp } from 'firebase/firestore'
+import { collection, doc, onSnapshot, runTransaction, serverTimestamp, writeBatch, type Timestamp, type Transaction, type DocumentData } from 'firebase/firestore'
 import { getFirestoreService } from './firestoreService'
 import { roundRobin, type ScheduledFixture } from './leagueSchedule'
 
@@ -6,6 +6,8 @@ export type LeagueMember = { id: string; name: string }
 export type MatchReview = { by: string; winnerId: string; homeVp: number; awayVp: number; squad: string[]; deck: string[]; squadName?: string; deckName?: string; walkover?: boolean; submittedAt?: Timestamp }
 export type LeagueMatch = ScheduledFixture & { walkoverAt?: Timestamp } & { status: 'scheduled' | 'pending' | 'approved'; review?: MatchReview; approvedAt?: Timestamp }
 export type LeagueLineup = { uid: string; squad: string[]; deck: string[]; squadName: string; deckName: string }
+export type LeagueAudit = { id: string; matchId: string; action: 'registered' | 'updated' | 'approved' | 'rejected' | 'corrected'; by: string; at: Timestamp; reason: string; before: ResultSnapshot; after: ResultSnapshot }
+export type ResultSnapshot = { status: string; winnerId: string | null; homeVp: number | null; awayVp: number | null; walkover: boolean }
 export type LeagueConfig = { startDate?: string; scheduled?: boolean; firstLegEnd?: number }
 const db = getFirestoreService
 export function watchLeague(id: string, onValue: (value: LeagueConfig) => void, onError: (error: Error) => void) {
@@ -63,21 +65,58 @@ export async function saveLineup(id: string, matchId: string, uid: string, squad
   batch.set(doc(db(), 'tournaments', id, 'matches', matchId, 'lineups', uid), { squad, deck, squadName, deckName })
   await batch.commit()
 }
+export function watchLeagueAudit(id: string, onValue: (value: LeagueAudit[]) => void, onError: (error: Error) => void) {
+  return onSnapshot(collection(db(), 'tournaments', id, 'audit'), snapshot => onValue(snapshot.docs.map(item => ({ ...item.data(), id: item.id } as LeagueAudit))
+    .sort((a, b) => b.at?.toMillis() - a.at?.toMillis())), onError)
+}
+function resultSnapshot(data: DocumentData): ResultSnapshot {
+  return { status: data.status, winnerId: data.review?.winnerId ?? null,
+    homeVp: data.review?.homeVp ?? null, awayVp: data.review?.awayVp ?? null,
+    walkover: data.review?.walkover ?? false }
+}
+function recordAudit(transaction: Transaction, id: string, matchId: string, before: DocumentData,
+  after: DocumentData, action: LeagueAudit['action'], by: string, reason = '') {
+  const eventId = crypto.randomUUID()
+  transaction.update(doc(db(), 'tournaments', id, 'matches', matchId), { ...after, lastEventId: eventId })
+  transaction.set(doc(db(), 'tournaments', id, 'audit', eventId), {
+    matchId, action, by, at: serverTimestamp(), reason: reason.trim(),
+    before: resultSnapshot(before), after: resultSnapshot({ ...before, ...after }),
+  })
+}
 export async function submitResult(id: string, match: LeagueMatch, review: MatchReview) {
   await runTransaction(db(), async transaction => {
     const ref = doc(db(), 'tournaments', id, 'matches', match.id)
     const current = await transaction.get(ref)
-    if (current.data()?.status === 'approved') throw new Error('Risultato già approvato.')
-    transaction.update(ref, { status: 'pending', review: { by: review.by, winnerId: review.winnerId, homeVp: review.homeVp, awayVp: review.awayVp, walkover: !!review.walkover, submittedAt: serverTimestamp() } })
-    if (!review.walkover) transaction.set(doc(db(), 'tournaments', id, 'matches', match.id, 'lineups', review.by), { squad: review.squad, deck: review.deck, squadName: review.squadName, deckName: review.deckName })
+    const before = current.data()
+    if (!before || before.status === 'approved') throw new Error('Risultato già approvato o partita assente.')
+    const after = { status: 'pending', review: { by: review.by, winnerId: review.winnerId,
+      homeVp: review.homeVp, awayVp: review.awayVp, walkover: !!review.walkover, submittedAt: serverTimestamp() } }
+    recordAudit(transaction, id, match.id, before, after, before.status === 'pending' ? 'updated' : 'registered', review.by)
+    if (!review.walkover) transaction.set(doc(db(), 'tournaments', id, 'matches', match.id, 'lineups', review.by),
+      { squad: review.squad, deck: review.deck, squadName: review.squadName, deckName: review.deckName })
   })
 }
-export async function decideResult(id: string, matchId: string, approve: boolean) {
+export async function decideResult(id: string, matchId: string, approve: boolean, by: string, reason = '') {
   await runTransaction(db(), async transaction => {
     const ref = doc(db(), 'tournaments', id, 'matches', matchId)
     const current = await transaction.get(ref)
-    if (current.data()?.status !== 'pending') throw new Error('Nessuna revisione in attesa.')
-    transaction.update(ref, approve ? { status: 'approved', approvedAt: serverTimestamp() } : { status: 'scheduled', review: null })
+    const before = current.data()
+    if (!before || before.status !== 'pending') throw new Error('Nessuna revisione in attesa.')
+    const after = approve ? { status: 'approved', approvedAt: serverTimestamp() } : { status: 'scheduled', review: null }
+    recordAudit(transaction, id, matchId, before, after, approve ? 'approved' : 'rejected', by, reason)
+  })
+}
+export async function correctApprovedResult(id: string, matchId: string, by: string,
+  winnerId: string, homeVp: number, awayVp: number, reason: string) {
+  if (!reason.trim() || reason.trim().length > 240) throw new Error('Indica il motivo della correzione (massimo 240 caratteri).')
+  await runTransaction(db(), async transaction => {
+    const ref = doc(db(), 'tournaments', id, 'matches', matchId)
+    const current = await transaction.get(ref)
+    const before = current.data()
+    if (!before || before.status !== 'approved') throw new Error('La partita non è chiusa.')
+    if (before.review.winnerId === winnerId && before.review.homeVp === homeVp && before.review.awayVp === awayVp && !before.review.walkover) throw new Error('Il risultato non è cambiato.')
+    const after = { review: { ...before.review, winnerId, homeVp, awayVp, walkover: false }, approvedAt: serverTimestamp() }
+    recordAudit(transaction, id, matchId, before, after, 'corrected', by, reason)
   })
 }
 export function weekDate(startDate: string, week: number) {

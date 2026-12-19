@@ -589,26 +589,44 @@ it('enforces tournament roles and keeps draft tournaments visible to staff only'
   await assertFails(updateDoc(tournament(admin), { status: 'draft' }))
 })
 
-it('allows only players to submit their fixture and only staff to approve it', async () => {
-  const id = 'league-rules'
+it('lets staff play and keeps an immutable audit of approved results and corrections', async () => {
+  const id = 'league-audit-rules'
   await environment.withSecurityRulesDisabled(async context => {
     const db = context.firestore()
     await setDoc(doc(db, 'tournamentRoles', 'league-manager'), { role: 'manager' })
+    await setDoc(doc(db, 'tournamentRoles', 'league-admin'), { role: 'admin' })
     await setDoc(doc(db, 'tournaments', id), { name: 'Lega', status: 'open', createdBy: 'league-manager', createdAt: new Date(), scheduled: true, startDate: '2026-01-01', startAt: new Date('2026-01-01'), firstLegEnd: 1 })
-    await setDoc(doc(db, 'tournaments', id, 'members', 'league-home'), { name: 'Home' })
-    await setDoc(doc(db, 'tournaments', id, 'members', 'league-away'), { name: 'Away' })
-    await setDoc(doc(db, 'tournaments', id, 'matches', 'a-1-0'), { id: 'a-1-0', leg: 1, week: 1, homeId: 'league-home', awayId: 'league-away', status: 'scheduled', walkoverAt: new Date('2026-01-15') })
+    await setDoc(doc(db, 'tournaments', id, 'members', 'league-manager'), { name: 'Gestore' })
+    await setDoc(doc(db, 'tournaments', id, 'members', 'league-admin'), { name: 'Admin' })
+    await setDoc(doc(db, 'tournaments', id, 'matches', 'a-1-0'), { id: 'a-1-0', leg: 1, week: 1, homeId: 'league-manager', awayId: 'league-admin', status: 'scheduled', walkoverAt: new Date('2026-01-15') })
   })
-  const home = environment.authenticatedContext('league-home').firestore()
-  const away = environment.authenticatedContext('league-away').firestore()
-  const stranger = environment.authenticatedContext('league-stranger').firestore()
   const manager = environment.authenticatedContext('league-manager').firestore()
-  const fixture = (db: typeof home) => doc(db, 'tournaments', id, 'matches', 'a-1-0')
-  const review = { by: 'league-home', winnerId: 'league-home', homeVp: 7, awayVp: 4, walkover: false, submittedAt: serverTimestamp() }
+  const admin = environment.authenticatedContext('league-admin').firestore()
+  const stranger = environment.authenticatedContext('league-stranger').firestore()
+  const fixture = (db: typeof manager) => doc(db, 'tournaments', id, 'matches', 'a-1-0')
+  const event = (db: typeof manager, eventId: string) => doc(db, 'tournaments', id, 'audit', eventId)
+  const blank = { status: 'scheduled', winnerId: null, homeVp: null, awayVp: null, walkover: false }
+  const pending = { status: 'pending', winnerId: 'league-manager', homeVp: 7, awayVp: 4, walkover: false }
+  const approved = { ...pending, status: 'approved' }
+  const corrected = { ...approved, winnerId: 'league-admin', homeVp: 5, awayVp: 8 }
+  const review = { by: 'league-manager', winnerId: 'league-manager', homeVp: 7, awayVp: 4, walkover: false, submittedAt: serverTimestamp() }
   await assertFails(updateDoc(fixture(stranger), { status: 'pending', review }))
-  await assertFails(updateDoc(fixture(away), { status: 'pending', review }))
-  await assertSucceeds(updateDoc(fixture(home), { status: 'pending', review }))
-  await assertFails(updateDoc(fixture(away), { status: 'approved', approvedAt: serverTimestamp() }))
-  await assertSucceeds(updateDoc(fixture(manager), { status: 'approved', approvedAt: serverTimestamp() }))
-  await assertFails(updateDoc(fixture(home), { status: 'pending' }))
+  await assertFails(updateDoc(fixture(manager), { status: 'pending', review }))
+  const register = writeBatch(manager)
+  register.update(fixture(manager), { status: 'pending', review, lastEventId: 'registered' })
+  register.set(event(manager, 'registered'), { matchId: 'a-1-0', action: 'registered', by: 'league-manager', at: serverTimestamp(), reason: '', before: blank, after: pending })
+  await assertSucceeds(register.commit())
+  await assertFails(updateDoc(fixture(manager), { status: 'approved', approvedAt: serverTimestamp() }))
+  const approve = writeBatch(admin)
+  approve.update(fixture(admin), { status: 'approved', approvedAt: serverTimestamp(), lastEventId: 'approved' })
+  approve.set(event(admin, 'approved'), { matchId: 'a-1-0', action: 'approved', by: 'league-admin', at: serverTimestamp(), reason: '', before: pending, after: approved })
+  await assertSucceeds(approve.commit())
+  const correction = writeBatch(admin)
+  correction.update(fixture(admin), { review: { ...review, submittedAt: (await getDoc(fixture(admin))).data()?.review.submittedAt, winnerId: 'league-admin', homeVp: 5, awayVp: 8 }, approvedAt: serverTimestamp(), lastEventId: 'corrected' })
+  correction.set(event(admin, 'corrected'), { matchId: 'a-1-0', action: 'corrected', by: 'league-admin', at: serverTimestamp(), reason: 'PV registrati male', before: approved, after: corrected })
+  await assertSucceeds(correction.commit())
+  await assertFails(updateDoc(event(admin, 'corrected'), { reason: 'nascosto' }))
+  await assertFails(deleteDoc(event(admin, 'registered')))
+  await assertFails(setDoc(event(stranger, 'forged'), { matchId: 'a-1-0', action: 'corrected', by: 'league-stranger', at: serverTimestamp(), reason: 'falso', before: approved, after: corrected }))
+  expect((await getDoc(fixture(manager))).data()?.review.winnerId).toBe('league-admin')
 })
