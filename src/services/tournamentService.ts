@@ -1,8 +1,8 @@
-import { addDoc, collection, deleteDoc, doc, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore'
+import { addDoc, collection, deleteDoc, doc, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, type Timestamp } from 'firebase/firestore'
 import { getFirestoreService } from './firestoreService'
 
 export type TournamentRole = 'manager' | 'admin' | 'player'
-export type Tournament = { id: string; name: string; status: 'draft' | 'open' }
+export type Tournament = { id: string; name: string; status: 'draft' | 'open'; scheduled?: boolean; startAt?: Timestamp; firstLegEnd?: number }
 
 export function watchTournamentRole(uid: string, onRole: (role: TournamentRole) => void, onError: (error: Error) => void) {
   return onSnapshot(doc(getFirestoreService(), 'tournamentRoles', uid), snapshot => {
@@ -15,8 +15,8 @@ export function watchTournaments(role: TournamentRole, onTournaments: (tournamen
   const tournaments = collection(getFirestoreService(), 'tournaments')
   const visible = role === 'player' ? query(tournaments, where('status', '==', 'open')) : tournaments
   return onSnapshot(visible, snapshot => onTournaments(snapshot.docs.map(entry => {
-    const { name, status } = entry.data()
-    return { id: entry.id, name, status } as Tournament
+    const { name, status, scheduled, startAt, firstLegEnd } = entry.data()
+    return { id: entry.id, name, status, scheduled, startAt, firstLegEnd } as Tournament
   }).sort((a, b) => a.name.localeCompare(b.name, 'it'))), onError)
 }
 

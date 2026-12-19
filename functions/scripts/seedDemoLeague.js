@@ -9,8 +9,9 @@ initializeApp({ credential: applicationDefault(), projectId: 'ganewtypeline' })
 const db = getFirestore()
 const id = `demo-league-${date}`
 const tournament = db.doc(`tournaments/${id}`)
-if ((await tournament.get()).exists) {
-  console.log(`Tournament ${id} already exists; nothing created.`)
+const existing = await tournament.get()
+if (existing.exists) {
+  console.log(`Tournament ${id} already exists; status=${existing.data().status}; members=${(await tournament.collection('members').get()).size}; matches=${(await tournament.collection('matches').get()).size}.`)
   process.exit(0)
 }
 const players = Array.from({ length: 6 }, (_, index) => ({ id: `demo-player-${index + 1}`, name: `Demo ${index + 1}` }))

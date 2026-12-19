@@ -20,6 +20,9 @@ export function watchMembers(id: string, onValue: (value: LeagueMember[]) => voi
 export function watchMatches(id: string, onValue: (value: LeagueMatch[]) => void, onError: (error: Error) => void) {
   return onSnapshot(collection(db(), 'tournaments', id, 'matches'), snap => onValue(snap.docs.map(item => ({ ...item.data(), id: item.id } as LeagueMatch)).sort((a,b) => a.week - b.week || a.id.localeCompare(b.id))), onError)
 }
+export function watchMembership(id: string, uid: string, onValue: (member: boolean) => void, onError: (error: Error) => void) {
+  return onSnapshot(doc(db(), 'tournaments', id, 'members', uid), snapshot => onValue(snapshot.exists()), onError)
+}
 export function watchOwnJoinRequest(id: string, uid: string, onValue: (value: JoinRequest | null) => void, onError: (error: Error) => void) {
   return onSnapshot(doc(db(), 'tournaments', id, 'joinRequests', uid), snapshot =>
     onValue(snapshot.exists() ? { id: uid, ...snapshot.data() } as JoinRequest : null), onError)
