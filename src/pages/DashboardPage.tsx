@@ -38,6 +38,7 @@ export function DashboardPage() {
         <div className="action-row">
           <Link className="button" to="/lobby/create">Crea partita</Link>
           <Link className="button secondary" to="/lobby/join">Entra con un codice</Link>
+          <Link className="button secondary" to="/tournaments">Tornei a gironi</Link>
         </div>
       </section>
       <section className="panel entry-glass dashboard-resume" aria-labelledby="rejoin-title">
