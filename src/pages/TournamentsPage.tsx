@@ -6,6 +6,8 @@ import {
 } from '../services/tournamentService'
 import './OperationsPages.css'
 import { LeaguePanel } from './LeaguePanel'
+import { requestJoin, watchMembership, watchOwnJoinRequest, type JoinRequest } from '../services/leagueService'
+import './TournamentsPage.css'
 
 const roleNames = { manager: 'Gestore', admin: 'Admin', player: 'Giocatore' }
 
@@ -98,6 +100,7 @@ function TournamentPanel({ uid, role, defaultName }: { uid: string; role: Tourna
       {!tournaments ? <p role="status">Caricamento…</p> : tournaments.length === 0 ? <p>Nessun torneo disponibile.</p> :
         <ul className="account-preset-list">{tournaments.map(tournament => <li key={tournament.id}>
           <div><strong>{tournament.name}</strong><small>{tournament.status === 'draft' ? 'Bozza' : `Aperto · Codice ${tournament.id.slice(-8).toUpperCase()}`}</small></div>
+          {tournament.status === 'open' && <JoinLeagueAction tournament={tournament} uid={uid} defaultName={defaultName} />}
           <button type="button" className="button secondary" aria-expanded={activeTournament === tournament.id} onClick={() => setActiveTournament(activeTournament === tournament.id ? null : tournament.id)}>{activeTournament === tournament.id ? 'Chiudi lega' : 'Apri lega'}</button>
           {manage && <button className="button secondary" type="button" disabled={busy}
             onClick={() => void run(() => setTournamentStatus(tournament.id, tournament.status === 'draft' ? 'open' : 'draft'))}>
@@ -125,4 +128,39 @@ function TournamentPanel({ uid, role, defaultName }: { uid: string; role: Tourna
       </li>)}</ul> : <p>{admins ? 'Nessun admin assegnato.' : 'Caricamento degli admin…'}</p>}
     </section>}
   </>
+}
+
+function JoinLeagueAction({ tournament, uid, defaultName }: { tournament: Tournament; uid: string; defaultName: string }) {
+  const [member, setMember] = useState<boolean>()
+  const [request, setRequest] = useState<JoinRequest | null>()
+  const [now, setNow] = useState(() => Date.now())
+  const [expanded, setExpanded] = useState(false)
+  const [name, setName] = useState(defaultName)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 60000); return () => window.clearInterval(timer) }, [])
+  useEffect(() => {
+    const failed = () => setError('Impossibile verificare l’iscrizione. Ricarica la pagina.')
+    const stopMember = watchMembership(tournament.id, uid, setMember, failed)
+    const stopRequest = watchOwnJoinRequest(tournament.id, uid, setRequest, failed)
+    return () => { stopMember(); stopRequest() }
+  }, [tournament.id, uid])
+  const closed = !!(tournament.scheduled && tournament.startAt && tournament.firstLegEnd &&
+    now >= tournament.startAt.toMillis() + tournament.firstLegEnd * 7 * 86400000)
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true); setError('')
+    try { await requestJoin(tournament.id, uid, name); setExpanded(false) }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Impossibile inviare la richiesta.') }
+    finally { setBusy(false) }
+  }
+  if (member === undefined || request === undefined) return <span className="tournament-join-status">Verifica iscrizione…</span>
+  if (member) return <span className="tournament-join-status">Iscritto</span>
+  if (request?.status === 'pending') return <span className="tournament-join-status">Richiesta in attesa</span>
+  if (request?.status === 'approved') return <span className="tournament-join-status">Richiesta approvata</span>
+  if (closed) return <span className="tournament-join-status">Iscrizioni chiuse</span>
+  return <div className="tournament-join-action"><button type="button" className="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{request?.status === 'rejected' ? 'Riprova iscrizione' : 'Richiedi ingresso'}</button>
+    {expanded && <form onSubmit={submit}><label>Nome nel torneo<input required maxLength={64} value={name} onChange={event => setName(event.target.value)} placeholder="Come vuoi comparire?" /></label><button className="button" disabled={busy || !name.trim()}>{busy ? 'Invio…' : 'Invia richiesta'}</button></form>}
+    {error && <small role="alert">{error}</small>}
+  </div>
 }
