@@ -12,10 +12,10 @@ const roleNames = { manager: 'Gestore', admin: 'Admin', player: 'Giocatore' }
 export function TournamentsPage() {
   const { user } = useAuth()
   if (!user) return null
-  return <TournamentAccess key={user.uid} uid={user.uid} />
+  return <TournamentAccess key={user.uid} uid={user.uid} defaultName={user.displayName ?? ''} />
 }
 
-function TournamentAccess({ uid }: { uid: string }) {
+function TournamentAccess({ uid, defaultName }: { uid: string; defaultName: string }) {
   const [role, setRole] = useState<TournamentRole>()
   const [failed, setFailed] = useState(false)
   useEffect(() => watchTournamentRole(uid, role => {
@@ -26,16 +26,17 @@ function TournamentAccess({ uid }: { uid: string }) {
   return <div className="operations-page">
     <h1>Tornei a gironi</h1>
     {failed ? <p role="alert">Impossibile verificare il tuo accesso ai tornei.</p> : role ?
-      <TournamentPanel key={role} uid={uid} role={role} /> : <p role="status">Verifica dell’accesso…</p>}
+      <TournamentPanel key={role} uid={uid} role={role} defaultName={defaultName} /> : <p role="status">Verifica dell’accesso…</p>}
   </div>
 }
 
-function TournamentPanel({ uid, role }: { uid: string; role: TournamentRole }) {
+function TournamentPanel({ uid, role, defaultName }: { uid: string; role: TournamentRole; defaultName: string }) {
   const [tournaments, setTournaments] = useState<Tournament[]>()
   const [admins, setAdmins] = useState<string[]>()
   const [activeTournament, setActiveTournament] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [adminUid, setAdminUid] = useState('')
+  const [joinCode, setJoinCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const manage = role !== 'player'
@@ -51,8 +52,8 @@ function TournamentPanel({ uid, role }: { uid: string; role: TournamentRole }) {
     setError('')
     try {
       await action()
-    } catch {
-      setError('Impossibile salvare la modifica.')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Impossibile salvare la modifica.')
     } finally {
       setBusy(false)
     }
@@ -62,6 +63,17 @@ function TournamentPanel({ uid, role }: { uid: string; role: TournamentRole }) {
     event.preventDefault()
     if (!name.trim() || busy) return
     void run(async () => { await createTournament(uid, name); setName('') })
+  }
+
+  function openByCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const code = joinCode.trim().toUpperCase()
+    const found = tournaments?.filter(item => item.status === 'open' &&
+      (item.id.toUpperCase() === code || item.id.slice(-8).toUpperCase() === code)) ?? []
+    if (found.length !== 1) { setError(found.length ? 'Codice ambiguo. Usa il codice completo del torneo.' : 'Nessun torneo aperto con questo codice.'); return }
+    setError('')
+    setActiveTournament(found[0].id)
+    setJoinCode('')
   }
 
   function promote(event: FormEvent<HTMLFormElement>) {
@@ -74,6 +86,7 @@ function TournamentPanel({ uid, role }: { uid: string; role: TournamentRole }) {
   return <>
     <p>Accesso come <strong>{roleNames[role]}</strong></p>
     {error && <p className="message error" role="alert">{error}</p>}
+    <form className="operation-panel tournament-code-form" onSubmit={openByCode}><label className="field">Codice torneo<input required value={joinCode} onChange={event => setJoinCode(event.target.value)} placeholder="Inserisci il codice" /></label><button className="button secondary" disabled={!joinCode.trim()}>Apri torneo</button></form>
     <section className="operation-panel">
       <h2>{manage ? 'Gestione tornei' : 'Tornei aperti'}</h2>
       {manage && <form onSubmit={addTournament}>
@@ -84,7 +97,7 @@ function TournamentPanel({ uid, role }: { uid: string; role: TournamentRole }) {
       </form>}
       {!tournaments ? <p role="status">Caricamento…</p> : tournaments.length === 0 ? <p>Nessun torneo disponibile.</p> :
         <ul className="account-preset-list">{tournaments.map(tournament => <li key={tournament.id}>
-          <div><strong>{tournament.name}</strong><small>{tournament.status === 'draft' ? 'Bozza' : 'Aperto'}</small></div>
+          <div><strong>{tournament.name}</strong><small>{tournament.status === 'draft' ? 'Bozza' : `Aperto · Codice ${tournament.id.slice(-8).toUpperCase()}`}</small></div>
           <button type="button" className="button secondary" aria-expanded={activeTournament === tournament.id} onClick={() => setActiveTournament(activeTournament === tournament.id ? null : tournament.id)}>{activeTournament === tournament.id ? 'Chiudi lega' : 'Apri lega'}</button>
           {manage && <button className="button secondary" type="button" disabled={busy}
             onClick={() => void run(() => setTournamentStatus(tournament.id, tournament.status === 'draft' ? 'open' : 'draft'))}>
@@ -92,7 +105,7 @@ function TournamentPanel({ uid, role }: { uid: string; role: TournamentRole }) {
           </button>}
         </li>)}</ul>}
     </section>
-    {tournaments?.filter(tournament => tournament.id === activeTournament).map(tournament => <LeaguePanel key={tournament.id} tournament={tournament} uid={uid} role={role} />)}
+    {tournaments?.filter(tournament => tournament.id === activeTournament).map(tournament => <LeaguePanel key={tournament.id} tournament={tournament} uid={uid} role={role} defaultName={defaultName} />)}
     <details className="operation-panel">
       <summary>Il tuo UID Firebase</summary>
       <code>{uid}</code>

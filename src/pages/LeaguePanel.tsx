@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { watchPresets, type Preset } from '../services/accountService'
-import { addLateMember, addMember, correctApprovedResult, decideResult, saveLineup, startLeague, standings, submitResult, watchLeague, watchLeagueAudit, watchLineup, watchMatches, watchMembers, weekDate, type LeagueAudit, type LeagueLineup, type LeagueMatch, type LeagueMember, type MatchReview } from '../services/leagueService'
+import { addLateMember, addMember, correctApprovedResult, decideResult, rejectJoinRequest, requestJoin, saveLineup, startLeague, standings, submitResult, watchLeague, watchLeagueAudit, watchJoinRequests, watchLineup, watchMatches, watchMembers, watchOwnJoinRequest, weekDate, type JoinRequest, type LeagueConfig, type LeagueAudit, type LeagueLineup, type LeagueMatch, type LeagueMember, type MatchReview } from '../services/leagueService'
 import type { Tournament, TournamentRole } from '../services/tournamentService'
 import './LeaguePanel.css'
 
-export function LeaguePanel({ tournament, uid, role }: { tournament: Tournament; uid: string; role: TournamentRole }) {
-  const [config, setConfig] = useState<{ startDate?: string; scheduled?: boolean }>({})
+export function LeaguePanel({ tournament, uid, role, defaultName }: { tournament: Tournament; uid: string; role: TournamentRole; defaultName: string }) {
+  const [config, setConfig] = useState<LeagueConfig>({})
   const [members, setMembers] = useState<LeagueMember[]>([])
   const [matches, setMatches] = useState<LeagueMatch[]>([])
   const [audit, setAudit] = useState<LeagueAudit[]>([])
+  const [ownRequest, setOwnRequest] = useState<JoinRequest | null>(null)
+  const [joinRequests, setJoinRequests] = useState<JoinRequest[]>([])
+  const [joinName, setJoinName] = useState(defaultName)
   const [presets, setPresets] = useState<Preset[]>([])
   const [lineup, setLineup] = useState<LeagueLineup | null>(null)
   const [error, setError] = useState('')
@@ -30,12 +33,17 @@ export function LeaguePanel({ tournament, uid, role }: { tournament: Tournament;
   const [correctAway, setCorrectAway] = useState('')
   const [correctionReason, setCorrectionReason] = useState('')
   const staff = role !== 'player'
+  const member = members.some(item => item.id === uid)
+  const joinClosed = !!(config.scheduled && config.startDate && config.firstLegEnd &&
+    now >= weekDate(config.startDate, config.firstLegEnd + 1).getTime())
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 60000); return () => window.clearInterval(timer) }, [])
   useEffect(() => {
     const fail = () => setError('Impossibile caricare la lega. Riprova.')
     const stops = [watchLeague(tournament.id, setConfig, fail), watchMembers(tournament.id, setMembers, fail), watchMatches(tournament.id, setMatches, fail), watchLeagueAudit(tournament.id, setAudit, fail), watchPresets(uid, setPresets, fail)]
     return () => stops.forEach(stop => stop())
   }, [tournament.id, uid])
+  useEffect(() => watchOwnJoinRequest(tournament.id, uid, setOwnRequest, () => setError('Impossibile caricare la richiesta.')), [tournament.id, uid])
+  useEffect(() => { if (staff) return watchJoinRequests(tournament.id, setJoinRequests, () => setError('Impossibile caricare le richieste.')) }, [staff, tournament.id])
   useEffect(() => { if (!selected) return; return watchLineup(tournament.id, selected, uid, setLineup, () => setError('Impossibile caricare le formazioni.')) }, [tournament.id, selected, uid])
   const names = useMemo(() => Object.fromEntries(members.map(item => [item.id, item.name])), [members])
   const weeks = [...new Set(matches.map(item => item.week))].sort((a,b) => a-b)
@@ -50,6 +58,15 @@ export function LeaguePanel({ tournament, uid, role }: { tournament: Tournament;
     setBusy(true); setError('')
     try { await action() } catch (reason) { setError(reason instanceof Error ? reason.message : 'Operazione non riuscita. Riprova.') }
     finally { setBusy(false) }
+  }
+  function join(event: FormEvent) {
+    event.preventDefault()
+    void run(() => requestJoin(tournament.id, uid, joinName))
+  }
+  function approve(request: JoinRequest) {
+    void run(() => config.scheduled && config.startDate
+      ? addLateMember(tournament.id, request.id, request.name, members, matches, config.startDate, uid)
+      : addMember(tournament.id, request.id, request.name, uid))
   }
   function add(event: FormEvent) {
     event.preventDefault()
@@ -72,6 +89,9 @@ export function LeaguePanel({ tournament, uid, role }: { tournament: Tournament;
     <header className="league-head"><div><h3>{tournament.name}</h3><p>{members.length} giocatori · {matches.length} partite · {config.scheduled ? `Settimana ${currentWeek}` : 'Calendario da creare'}</p></div>
       <div className="league-tabs" role="group" aria-label="Vista lega"><button type="button" aria-pressed={view === 'calendar'} onClick={() => setView('calendar')}>Calendario</button><button type="button" aria-pressed={view === 'table'} onClick={() => setView('table')}>Classifica</button></div></header>
     {error && <p className="message error" role="alert">{error}</p>}
+    {tournament.status === 'open' && !member && <form className="league-join" onSubmit={join}><div><h4>Partecipa al torneo</h4><p>{ownRequest?.status === 'pending' ? 'Richiesta inviata: aspetta la decisione dello staff.' : ownRequest?.status === 'approved' ? 'Richiesta approvata. Aggiornamento dell’iscrizione…' : joinClosed ? 'Le iscrizioni sono chiuse dopo l’andata.' : ownRequest?.status === 'rejected' ? 'La richiesta è stata respinta. Puoi inviarne una nuova.' : 'Invia la richiesta a gestore e Admin.'}</p></div><label>Nome nel torneo<input required maxLength={64} value={joinName} onChange={event => setJoinName(event.target.value)} /></label><button className="button" disabled={busy || joinClosed || !joinName.trim() || ownRequest?.status === 'pending' || ownRequest?.status === 'approved'}>{ownRequest?.status === 'rejected' ? 'Invia di nuovo' : 'Richiedi ingresso'}</button></form>}
+    {member && <p className="league-member-status">Sei iscritto a questo torneo.</p>}
+    {staff && <section className="league-approvals"><h4>Richieste di ingresso · {joinRequests.length}</h4>{joinRequests.length ? joinRequests.map(request => <div key={request.id} className="league-approval"><div><strong>{request.name}</strong><span>UID {request.id}</span></div><button className="button" disabled={busy} onClick={() => approve(request)}>Approva</button><button className="button secondary" disabled={busy} onClick={() => void run(() => rejectJoinRequest(tournament.id, request.id, uid))}>Respinge</button></div>) : <p>Nessuna richiesta in attesa.</p>}</section>}
     {staff && <div className="league-setup"><form onSubmit={add}><h4>Iscrivi un giocatore</h4><label>UID Firebase<input required value={uidInput} onChange={event => setUidInput(event.target.value)} /></label><label>Nome visibile<input required maxLength={64} value={name} onChange={event => setName(event.target.value)} /></label><button className="button" disabled={busy}>Aggiungi</button></form>{!config.scheduled && <div><h4>Avvio del girone</h4><p>Una partita per giocatore ogni settimana. Andata e ritorno; con un numero dispari un giocatore riposa.</p><label>Prima settimana<input type="date" value={startDate} onChange={event => setStartDate(event.target.value)} /></label><button className="button" disabled={busy || members.length < 2} onClick={() => void run(() => startLeague(tournament.id, members, startDate))}>Crea calendario</button></div>}</div>}
     {view === 'table' ? <div className="league-table-wrap"><table className="league-table"><thead><tr><th>Pos.</th><th>Giocatore</th><th>Partite</th><th>Vittorie</th><th>PV</th></tr></thead><tbody>{standings(members, matches).map((item, index) => <tr key={item.id}><td>{index + 1}</td><th scope="row">{item.name}</th><td>{item.played}</td><td>{item.wins}</td><td>{item.vp}</td></tr>)}</tbody></table>{!members.length && <p>Nessun giocatore iscritto.</p>}</div> : <div className="league-calendar">{weeks.map(week => <section key={week} className="league-week"><header><h4>Settimana {week}</h4><span>{config.startDate && weekDate(config.startDate, week).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })} · {matches.find(item => item.week === week)?.leg === 1 ? 'Andata' : 'Ritorno'}</span></header><div className="league-fixtures">{matches.filter(item => item.week === week).map(match => {
       const mine = match.homeId === uid || match.awayId === uid
