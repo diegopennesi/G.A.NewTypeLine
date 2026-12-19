@@ -39,7 +39,41 @@ service cloud.firestore {
       (d.winnerId == fixture.homeId ? d.homeVp == 50 && d.awayVp == 0 : d.awayVp == 50 && d.homeVp == 0) &&
       request.time >= fixture.walkoverAt ));
   }
+  function leagueResult(d) {
+   let review = d.get('review', null);
+   return {'status': d.status, 'winnerId': review == null ? null : review.winnerId,
+    'homeVp': review == null ? null : review.homeVp,
+    'awayVp': review == null ? null : review.awayVp,
+    'walkover': review == null ? false : review.get('walkover', false)};
+  }
+  function validLeagueAudit(id, matchId, before, after, action) {
+   let event = getAfter(/databases/$(database)/documents/tournaments/$(id)/audit/$(after.lastEventId)).data;
+   return after.lastEventId is string && after.lastEventId.size() > 0 &&
+    after.lastEventId != before.get('lastEventId', '') && leagueResult(before) != leagueResult(after) &&
+    event.keys().hasOnly(['matchId','action','by','at','reason','before','after']) &&
+    event.matchId == matchId && event.action == action && event.by == request.auth.uid &&
+    event.at == request.time && event.reason is string && event.reason.size() <= 240 &&
+    (action != 'corrected' || event.reason.size() > 0) &&
+    event.before == leagueResult(before) && event.after == leagueResult(after);
+  }
+  function validLeagueScore(review, fixture) {
+   return review.keys().hasOnly(['by','winnerId','homeVp','awayVp','walkover','submittedAt']) &&
+    review.winnerId in [fixture.homeId, fixture.awayId] &&
+    review.homeVp is int && review.homeVp >= 0 && review.homeVp <= 999 &&
+    review.awayVp is int && review.awayVp >= 0 && review.awayVp <= 999 &&
+    review.get('walkover', false) is bool;
+  }
   match /tournaments/{id} {
+   match /audit/{eventId} {
+    allow read: if signed() && (tournamentOpen(id) || managesTournaments());
+    allow create: if signed() && request.resource.data.keys().hasOnly(['matchId','action','by','at','reason','before','after']) &&
+     request.resource.data.by == request.auth.uid && request.resource.data.at == request.time &&
+     getAfter(/databases/$(database)/documents/tournaments/$(id)/matches/$(request.resource.data.matchId)).data.lastEventId == eventId &&
+     validLeagueAudit(id, request.resource.data.matchId,
+      get(/databases/$(database)/documents/tournaments/$(id)/matches/$(request.resource.data.matchId)).data,
+      getAfter(/databases/$(database)/documents/tournaments/$(id)/matches/$(request.resource.data.matchId)).data,
+      request.resource.data.action);
+   }
    match /members/{uid} {
     allow read: if signed() && (tournamentOpen(id) || managesTournaments());
     allow create: if managesTournaments() &&
@@ -76,16 +110,27 @@ service cloud.firestore {
     allow update: if signed() && tournamentOpen(id) && (
      (request.auth.uid in [resource.data.homeId, resource.data.awayId] &&
       (resource.data.status == 'scheduled' || (resource.data.status == 'pending' && resource.data.review.by == request.auth.uid)) && request.resource.data.status == 'pending' &&
-      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','review']) &&
-      validReview(request.resource.data.review, resource.data)) ||
+      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','review','lastEventId']) &&
+      validReview(request.resource.data.review, resource.data) &&
+      validLeagueAudit(id, matchId, resource.data, request.resource.data, resource.data.status == 'pending' ? 'updated' : 'registered')) ||
      (managesTournaments() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['week','walkoverAt']) &&
       resource.data.leg == 2 && request.resource.data.week > resource.data.week &&
       request.resource.data.walkoverAt is timestamp) ||
      (managesTournaments() && resource.data.status == 'pending' &&
       ((request.resource.data.status == 'approved' && request.resource.data.approvedAt == request.time &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','approvedAt'])) ||
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','approvedAt','lastEventId']) &&
+        validLeagueAudit(id, matchId, resource.data, request.resource.data, 'approved')) ||
        (request.resource.data.status == 'scheduled' && request.resource.data.review == null &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','review'])))));
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','review','lastEventId']) &&
+        validLeagueAudit(id, matchId, resource.data, request.resource.data, 'rejected')))) ||
+     (managesTournaments() && resource.data.status == 'approved' &&
+      request.resource.data.status == 'approved' &&
+      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['review','approvedAt','lastEventId']) &&
+      request.resource.data.approvedAt == request.time &&
+      request.resource.data.review.by == resource.data.review.by &&
+      request.resource.data.review.submittedAt == resource.data.review.submittedAt &&
+      validLeagueScore(request.resource.data.review, resource.data) &&
+      validLeagueAudit(id, matchId, resource.data, request.resource.data, 'corrected')));
    }
    allow get, list: if signed() && (resource.data.status == 'open' || managesTournaments());
    allow create: if managesTournaments() && validTournament(request.resource.data) &&
