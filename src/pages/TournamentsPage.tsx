@@ -5,6 +5,7 @@ import {
   watchTournaments, type Tournament, type TournamentRole,
 } from '../services/tournamentService'
 import './OperationsPages.css'
+import { LeaguePanel } from './LeaguePanel'
 
 const roleNames = { manager: 'Gestore', admin: 'Admin', player: 'Giocatore' }
 
@@ -32,6 +33,7 @@ function TournamentAccess({ uid }: { uid: string }) {
 function TournamentPanel({ uid, role }: { uid: string; role: TournamentRole }) {
   const [tournaments, setTournaments] = useState<Tournament[]>()
   const [admins, setAdmins] = useState<string[]>()
+  const [activeTournament, setActiveTournament] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [adminUid, setAdminUid] = useState('')
   const [busy, setBusy] = useState(false)
@@ -83,12 +85,14 @@ function TournamentPanel({ uid, role }: { uid: string; role: TournamentRole }) {
       {!tournaments ? <p role="status">Caricamento…</p> : tournaments.length === 0 ? <p>Nessun torneo disponibile.</p> :
         <ul className="account-preset-list">{tournaments.map(tournament => <li key={tournament.id}>
           <div><strong>{tournament.name}</strong><small>{tournament.status === 'draft' ? 'Bozza' : 'Aperto'}</small></div>
+          <button type="button" className="button secondary" aria-expanded={activeTournament === tournament.id} onClick={() => setActiveTournament(activeTournament === tournament.id ? null : tournament.id)}>{activeTournament === tournament.id ? 'Chiudi lega' : 'Apri lega'}</button>
           {manage && <button className="button secondary" type="button" disabled={busy}
             onClick={() => void run(() => setTournamentStatus(tournament.id, tournament.status === 'draft' ? 'open' : 'draft'))}>
             {tournament.status === 'draft' ? 'Apri ai giocatori' : 'Riporta in bozza'}
           </button>}
         </li>)}</ul>}
     </section>
+    {tournaments?.filter(tournament => tournament.id === activeTournament).map(tournament => <LeaguePanel key={tournament.id} tournament={tournament} uid={uid} role={role} />)}
     <details className="operation-panel">
       <summary>Il tuo UID Firebase</summary>
       <code>{uid}</code>

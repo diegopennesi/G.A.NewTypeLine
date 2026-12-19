@@ -588,3 +588,27 @@ it('enforces tournament roles and keeps draft tournaments visible to staff only'
   await assertSucceeds(deleteDoc(doc(manager, roles, adminId)))
   await assertFails(updateDoc(tournament(admin), { status: 'draft' }))
 })
+
+it('allows only players to submit their fixture and only staff to approve it', async () => {
+  const id = 'league-rules'
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore()
+    await setDoc(doc(db, 'tournamentRoles', 'league-manager'), { role: 'manager' })
+    await setDoc(doc(db, 'tournaments', id), { name: 'Lega', status: 'open', createdBy: 'league-manager', createdAt: new Date(), scheduled: true, startDate: '2026-01-01', startAt: new Date('2026-01-01'), firstLegEnd: 1 })
+    await setDoc(doc(db, 'tournaments', id, 'members', 'league-home'), { name: 'Home' })
+    await setDoc(doc(db, 'tournaments', id, 'members', 'league-away'), { name: 'Away' })
+    await setDoc(doc(db, 'tournaments', id, 'matches', 'a-1-0'), { id: 'a-1-0', leg: 1, week: 1, homeId: 'league-home', awayId: 'league-away', status: 'scheduled', walkoverAt: new Date('2026-01-15') })
+  })
+  const home = environment.authenticatedContext('league-home').firestore()
+  const away = environment.authenticatedContext('league-away').firestore()
+  const stranger = environment.authenticatedContext('league-stranger').firestore()
+  const manager = environment.authenticatedContext('league-manager').firestore()
+  const fixture = (db: typeof home) => doc(db, 'tournaments', id, 'matches', 'a-1-0')
+  const review = { by: 'league-home', winnerId: 'league-home', homeVp: 7, awayVp: 4, walkover: false, submittedAt: serverTimestamp() }
+  await assertFails(updateDoc(fixture(stranger), { status: 'pending', review }))
+  await assertFails(updateDoc(fixture(away), { status: 'pending', review }))
+  await assertSucceeds(updateDoc(fixture(home), { status: 'pending', review }))
+  await assertFails(updateDoc(fixture(away), { status: 'approved', approvedAt: serverTimestamp() }))
+  await assertSucceeds(updateDoc(fixture(manager), { status: 'approved', approvedAt: serverTimestamp() }))
+  await assertFails(updateDoc(fixture(home), { status: 'pending' }))
+})
