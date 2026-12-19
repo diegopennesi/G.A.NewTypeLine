@@ -3,3 +3,28 @@
 .league-history{width:100%;padding:1rem;border:1px solid var(--hangar-border);border-radius:.55rem;background:var(--hangar-deck)}
 .league-history summary{cursor:pointer;font-weight:750}.league-history ol{display:grid;gap:0;list-style:none;padding:0;margin:1rem 0 0}.league-history li{display:grid;gap:.2rem;padding:.75rem 0;border-top:1px solid var(--hangar-border);overflow-wrap:anywhere}.league-history span,.league-history small{color:var(--hangar-muted);font-size:.85rem}
 .league-join{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;align-items:end;gap:.8rem;padding:1rem;background:var(--hangar-deck);border-radius:.55rem}.league-join h4{margin:0}.league-join p{margin:.25rem 0 0;color:var(--hangar-muted);font-size:.88rem}.league-member-status{margin:0;color:var(--hangar-accent);font-weight:700}@media(max-width:650px){.league-join{grid-template-columns:1fr}}
+.league-surface{gap:1rem;background:var(--hangar-glass)}
+.league-head h2{margin:0;font-size:1.55rem;letter-spacing:-.025em}
+.league-head p{line-height:1.45}
+.league-tabs{flex-shrink:0}
+.league-management,.league-match-editor,.league-lineup{border:1px solid var(--hangar-border);border-radius:.55rem;background:var(--hangar-deck)}
+.league-management>summary,.league-lineup>summary{display:flex;align-items:center;justify-content:space-between;gap:.8rem;min-height:48px;padding:.7rem 1rem;cursor:pointer;font-weight:750}
+.league-management>summary span{font-size:.78rem;color:var(--hangar-muted);font-weight:600}
+.league-management-content{display:grid;gap:1rem;padding:0 1rem 1rem}
+.league-management .league-approvals,.league-management .league-setup>*{border:1px solid var(--hangar-border);background:var(--hangar-panel)}
+.league-management .league-approvals h3,.league-management .league-setup h3{margin:0;font-size:1rem}
+.league-match-editor{display:grid;gap:.75rem;padding:1rem;scroll-margin-top:1rem}
+.league-match-editor-heading{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+.league-match-editor>.league-review{max-width:none;padding:0;background:transparent}
+.league-match-editor .league-lineup{background:var(--hangar-panel)}
+.league-match-editor .league-lineup .league-review{max-width:none}
+.league-week-picker{display:flex;align-items:end;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}
+.league-week-picker label{min-width:min(100%,14rem)}
+.league-week-picker>span{font-size:.84rem;color:var(--hangar-muted);font-variant-numeric:tabular-nums}
+.league-calendar{min-width:0}
+.league-fixtures{grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))}
+.league-fixture{min-height:60px}
+.league-fixture[disabled]{opacity:.7}
+.league-fixture:focus-visible,.league-management>summary:focus-visible,.league-lineup>summary:focus-visible{outline:2px solid var(--hangar-accent);outline-offset:2px}
+@media(max-width:650px){.league-head{display:grid}.league-head h2{font-size:1.35rem}.league-setup{grid-template-columns:1fr}.league-match-editor{padding:.8rem}.league-fixtures{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.league-surface *{scroll-behavior:auto!important}}

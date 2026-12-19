@@ -1,2 +1,16 @@
 .tournament-join-action{display:grid;gap:.45rem;min-width:0}.tournament-join-action>form{display:flex;align-items:end;flex-wrap:wrap;gap:.5rem}.tournament-join-action label{display:grid;gap:.3rem;min-width:min(100%,14rem);font-size:.84rem;font-weight:650}.tournament-join-action input{min-height:44px;width:100%;padding:.55rem;border:1px solid var(--hangar-control-border);border-radius:.35rem;background:var(--hangar-deck);color:var(--hangar-text);font:inherit}.tournament-join-action small{color:var(--hangar-accent)}.tournament-join-status{padding:.35rem .5rem;border-radius:.3rem;color:var(--hangar-accent);background:var(--hangar-deck);font-size:.8rem;font-weight:700}
 @media(max-width:600px){.tournament-join-action{width:100%;order:3}.tournament-join-action>button{width:100%}.tournament-join-action>form label{flex:1 1 100%}}
+.tournament-role{margin:.15rem 0 1rem;color:var(--hangar-muted);font-size:.88rem}
+.tournament-code-panel,.tournament-admins{margin-bottom:1rem}
+.tournament-code-panel summary,.tournament-admins summary,.tournament-create summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.tournament-code-form,.tournament-create form{display:grid;gap:.75rem;width:100%;max-width:28rem;padding-top:.7rem}
+.tournament-code-panel:not([open]),.tournament-admins:not([open]){padding-block:.35rem}
+.tournament-create{width:100%;padding:.4rem .8rem;border:1px solid var(--hangar-control-border);border-radius:.4rem;background:var(--hangar-deck)}
+.tournament-list{width:100%;margin:0;padding:0;list-style:none}
+.tournament-list li{padding:.75rem 0;border-top:1px solid var(--hangar-border);gap:.6rem}
+.tournament-list li.is-active{background:var(--hangar-selected)}
+.tournament-list li>div:first-child{min-width:12rem;flex:1 1 12rem}
+.tournament-list small{display:block;color:var(--hangar-muted);font-size:.8rem;margin-top:.25rem}
+@media(max-width:600px){.tournament-list li{display:grid;grid-template-columns:1fr 1fr}.tournament-list li>div:first-child,.tournament-list li>.tournament-join-action,.tournament-list li>.tournament-join-status{grid-column:1/-1}.tournament-list li>.button{width:100%;padding-inline:.4rem}}
+#active-league{scroll-margin-top:1rem}
+@media(prefers-reduced-motion:reduce){#active-league{scroll-behavior:auto}}

@@ -37,7 +37,7 @@ function TournamentPanel({ uid, role, defaultName }: { uid: string; role: Tourna
   const [admins, setAdmins] = useState<string[]>()
   const [activeTournament, setActiveTournament] = useState<string | null>(null)
   const [name, setName] = useState('')
-  const [earliestStart] = useState(() => new Date(Date.now() + 86400000).toISOString().slice(0, 10))
+  const [earliestStart] = useState(() => new Date().toLocaleDateString('sv-SE'))
   const [newStartDate, setNewStartDate] = useState(earliestStart)
   const [adminUid, setAdminUid] = useState('')
   const [joinCode, setJoinCode] = useState('')
@@ -50,6 +50,7 @@ function TournamentPanel({ uid, role, defaultName }: { uid: string; role: Tourna
   useEffect(() => {
     if (manager) return watchTournamentAdmins(setAdmins, () => setError('Impossibile caricare gli admin.'))
   }, [manager])
+  useEffect(() => { if (activeTournament) document.getElementById('active-league')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' }) }, [activeTournament])
 
   async function run(action: () => Promise<void>) {
     setBusy(true)
@@ -88,36 +89,36 @@ function TournamentPanel({ uid, role, defaultName }: { uid: string; role: Tourna
   }
 
   return <>
-    <p>Accesso come <strong>{roleNames[role]}</strong></p>
+    <p className="tournament-role">Accesso come <strong>{roleNames[role]}</strong></p>
     {error && <p className="message error" role="alert">{error}</p>}
-    <form className="operation-panel tournament-code-form" onSubmit={openByCode}><label className="field">Codice torneo<input required value={joinCode} onChange={event => setJoinCode(event.target.value)} placeholder="Inserisci il codice" /></label><button className="button secondary" disabled={!joinCode.trim()}>Apri torneo</button></form>
+    <details className="operation-panel tournament-code-panel"><summary>Hai un codice torneo?</summary><form className="tournament-code-form" onSubmit={openByCode}><label className="field">Codice torneo<input required value={joinCode} onChange={event => setJoinCode(event.target.value)} placeholder="Inserisci il codice" /></label><button className="button secondary" disabled={!joinCode.trim()}>Apri torneo</button></form></details>
     <section className="operation-panel">
       <h2>{manage ? 'Gestione tornei' : 'Tornei aperti'}</h2>
-      {manage && <form onSubmit={addTournament}>
+      {manage && <details className="tournament-create"><summary>Crea un torneo</summary><form onSubmit={addTournament}>
         <label className="field">Nome del torneo
           <input required maxLength={80} value={name} onChange={event => setName(event.target.value)} />
         </label>
         <label className="field">Data di inizio della lega<input required type="date" min={earliestStart} value={newStartDate} onChange={event => setNewStartDate(event.target.value)} /></label>
         <button className="button" disabled={busy || !name.trim() || !newStartDate}>Crea bozza</button>
-      </form>}
+      </form></details>}
       {!tournaments ? <p role="status">Caricamento…</p> : tournaments.length === 0 ? <p>Nessun torneo disponibile.</p> :
-        <ul className="account-preset-list">{tournaments.map(tournament => <li key={tournament.id}>
-          <div><strong>{tournament.name}</strong><small>{tournament.status === 'draft' ? `Bozza${tournament.startDate ? ` · Inizio ${tournament.startDate}` : ''}` : `Aperto · Inizio ${tournament.startDate ?? 'da definire'} · Codice ${tournament.id.slice(-8).toUpperCase()}`}</small></div>
+        <ul className="account-preset-list tournament-list">{tournaments.map(tournament => <li key={tournament.id} className={activeTournament === tournament.id ? 'is-active' : ''}>
+          <div><strong>{tournament.name}</strong><small>{tournament.status === 'draft' ? 'Bozza' : tournament.scheduled ? 'Calendario creato' : 'Iscrizioni aperte'} · Inizio {tournament.startDate ?? 'da definire'}</small></div>
           {tournament.status === 'open' && <JoinLeagueAction tournament={tournament} uid={uid} defaultName={defaultName} />}
-          <button type="button" className="button secondary" aria-expanded={activeTournament === tournament.id} onClick={() => setActiveTournament(activeTournament === tournament.id ? null : tournament.id)}>{activeTournament === tournament.id ? 'Chiudi lega' : 'Apri lega'}</button>
+          <button type="button" className="button secondary" aria-expanded={activeTournament === tournament.id} onClick={() => setActiveTournament(activeTournament === tournament.id ? null : tournament.id)}>{activeTournament === tournament.id ? 'Nascondi' : 'Vai alla lega'}</button>
           {manage && <button className="button secondary" type="button" disabled={busy}
             onClick={() => void run(() => setTournamentStatus(tournament.id, tournament.status === 'draft' ? 'open' : 'draft'))}>
             {tournament.status === 'draft' ? 'Apri ai giocatori' : 'Riporta in bozza'}
           </button>}
         </li>)}</ul>}
     </section>
-    {tournaments?.filter(tournament => tournament.id === activeTournament).map(tournament => <LeaguePanel key={tournament.id} tournament={tournament} uid={uid} role={role} defaultName={defaultName} />)}
+    {tournaments?.filter(tournament => tournament.id === activeTournament).map(tournament => <div id="active-league" key={tournament.id}><LeaguePanel tournament={tournament} uid={uid} role={role} defaultName={defaultName} /></div>)}
     <details className="operation-panel">
       <summary>Il tuo UID Firebase</summary>
       <code>{uid}</code>
     </details>
-    {manager && <section className="operation-panel">
-      <h2>Admin dei tornei</h2>
+    {manager && <details className="operation-panel tournament-admins">
+      <summary>Gestione admin</summary>
       <form onSubmit={promote}>
         <label className="field">UID dell’account
           <input required maxLength={128} pattern="[^/]+" value={adminUid} onChange={event => setAdminUid(event.target.value)} />
@@ -129,7 +130,7 @@ function TournamentPanel({ uid, role, defaultName }: { uid: string; role: Tourna
         <button className="button secondary" type="button" disabled={busy}
           onClick={() => void run(() => setTournamentAdmin(admin, false))}>Revoca ruolo</button>
       </li>)}</ul> : <p>{admins ? 'Nessun admin assegnato.' : 'Caricamento degli admin…'}</p>}
-    </section>}
+    </details>}
   </>
 }
 
