@@ -29,7 +29,7 @@ La CI parte quando si apre o aggiorna una pull request. **Deploy Firebase** pubb
 
 ### Test locali delle regole e dei servizi
 
-Installa Java 21 e usa Node.js 24, poi esegui `npm run test:rules`. Il comando avvia Firestore Emulator con il progetto fittizio `demo-ganewtypeline`: non richiede login e non modifica il database online. La prima esecuzione scarica Firebase CLI ed emulatore.
+Installa Java 25 e usa Node.js 24, poi esegui `npm run test:rules`. Il comando avvia Firestore Emulator con il progetto fittizio `demo-ganewtypeline`: non richiede login e non modifica il database online. La prima esecuzione scarica Firebase CLI ed emulatore.
 
 I test coprono conferme simultanee 3v3/5v5, persistenza e sottoscrizioni, ingresso ripetuto, uscita e sostituzione, trasferimento della proprietà, cancellazione dell’ultima lobby e rifiuto delle modifiche non autorizzate. Sono eseguiti anche dalla CI.
 

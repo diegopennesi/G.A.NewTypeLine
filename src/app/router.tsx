@@ -1,3 +1,4 @@
+import { TournamentsPage } from '../pages/TournamentsPage'
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { AppLayout } from '../components/AppLayout'
 import { ProtectedRoute } from '../components/ProtectedRoute'
@@ -8,4 +9,4 @@ import { CreateLobbyPage } from '../pages/CreateLobbyPage'
 import { GameLobbyPage } from '../pages/GameLobbyPage'
 import { JoinLobbyPage } from '../pages/JoinLobbyPage'
 import { InviteJoinPage } from '../pages/InviteJoinPage'
-export const router = createBrowserRouter([{ path: '/auth', element: <AuthPage /> }, { element: <ProtectedRoute />, children: [{ element: <AppLayout />, children: [{ path: '/', element: <DashboardPage /> }, { path: '/account', element: <AccountPage /> }, { path: '/lobby/create', element: <CreateLobbyPage /> }, { path: '/lobby/join', element: <JoinLobbyPage /> }, { path: '/join/:gameCode', element: <InviteJoinPage /> }, { path: '/games/:gameCode', element: <GameLobbyPage /> }] }] }, { path: '*', element: <Navigate to="/" replace /> }])
+export const router = createBrowserRouter([{ path: '/auth', element: <AuthPage /> }, { element: <ProtectedRoute />, children: [{ element: <AppLayout />, children: [{ path: '/', element: <DashboardPage /> }, { path: '/tournaments', element: <TournamentsPage /> }, { path: '/account', element: <AccountPage /> }, { path: '/lobby/create', element: <CreateLobbyPage /> }, { path: '/lobby/join', element: <JoinLobbyPage /> }, { path: '/join/:gameCode', element: <InviteJoinPage /> }, { path: '/games/:gameCode', element: <GameLobbyPage /> }] }] }, { path: '*', element: <Navigate to="/" replace /> }])

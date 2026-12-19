@@ -2,7 +2,7 @@ import { loadMatchHistory } from './matchHistoryService'
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
-import { doc, getDoc, setDoc, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore'
+import { collection, deleteDoc, doc, getDoc, getDocs, query, where, setDoc, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore'
 
 import { createLobby, joinLobby, leaveLobby, moveTimelineUnit, setReady, subscribeToLobby, watchResumableMatches, type ResumableMatch } from './lobbyService'
 import { drawnTacticsCards, type TacticsDeck, playTacticsCard, revertTacticsCard, saveTacticsDeck } from './tacticsService'
@@ -554,4 +554,37 @@ it('orders targets and synchronizes destruction, Garrison and manual VP for both
   expect(saved.one).toBeUndefined()
   await assertFails(updateDoc(ref, { 'victory.one.manual': 1, updatedAt: serverTimestamp(), lastActionAt: serverTimestamp() }))
   await assertFails(updateDoc(ref, { 'victory.two.destroyed': 100, updatedAt: serverTimestamp(), lastActionAt: serverTimestamp() }))
+})
+
+it('enforces tournament roles and keeps draft tournaments visible to staff only', async () => {
+  const managerId = 'tournament-manager'
+  const adminId = 'tournament-admin'
+  const playerId = 'tournament-player'
+  await environment.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), 'tournamentRoles', managerId), { role: 'manager' }))
+
+  const manager = environment.authenticatedContext(managerId).firestore()
+  const admin = environment.authenticatedContext(adminId).firestore()
+  const player = environment.authenticatedContext(playerId).firestore()
+  const guest = environment.unauthenticatedContext().firestore()
+  const roles = 'tournamentRoles'
+  const tournaments = 'tournaments'
+  const tournament = (db: typeof manager) => doc(db, tournaments, 'local-cup')
+  const draft = (uid: string) => ({ name: 'Coppa di prova', status: 'draft', createdBy: uid, createdAt: serverTimestamp() })
+
+  await assertFails(setDoc(doc(player, roles, playerId), { role: 'admin' }))
+  await assertFails(setDoc(doc(manager, roles, playerId), { role: 'manager' }))
+  await assertFails(deleteDoc(doc(manager, roles, managerId)))
+  await assertSucceeds(setDoc(doc(manager, roles, adminId), { role: 'admin' }))
+  await assertFails(setDoc(doc(admin, roles, playerId), { role: 'admin' }))
+  await assertFails(setDoc(tournament(player), draft(playerId)))
+  await assertSucceeds(setDoc(tournament(admin), draft(adminId)))
+  await assertFails(getDoc(tournament(player)))
+  await assertSucceeds(getDoc(tournament(manager)))
+  await assertSucceeds(updateDoc(tournament(manager), { status: 'open' }))
+  await assertFails(updateDoc(tournament(admin), { createdBy: managerId }))
+  await assertFails(getDoc(tournament(guest)))
+  const openTournaments = await getDocs(query(collection(player, tournaments), where('status', '==', 'open')))
+  expect(openTournaments.docs.map(entry => entry.id)).toContain('local-cup')
+  await assertSucceeds(deleteDoc(doc(manager, roles, adminId)))
+  await assertFails(updateDoc(tournament(admin), { status: 'draft' }))
 })

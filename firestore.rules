@@ -5,6 +5,33 @@ rules_version = '2';
 // games/{code}/tacticsPlays/{uid}: order is a list of revealed IDs, slots maps each ID to a TL.
 service cloud.firestore {
  match /databases/{database}/documents {
+  function tournamentRole() {
+   let path = /databases/$(database)/documents/tournamentRoles/$(request.auth.uid);
+   return exists(path) ? get(path).data.role : 'player';
+  }
+  function managesTournaments() { return signed() && tournamentRole() in ['manager', 'admin']; }
+  function isTournamentManager() { return signed() && tournamentRole() == 'manager'; }
+  function validTournamentRole(d) { return d.keys().hasOnly(['role']) && d.role == 'admin'; }
+  function validTournament(d) {
+   return d.keys().hasOnly(['name','status','createdBy','createdAt']) &&
+    d.name is string && d.name.size() > 0 && d.name.size() <= 80 &&
+    d.status in ['draft','open'] && d.createdBy is string && d.createdAt is timestamp;
+  }
+  match /tournamentRoles/{uid} {
+   allow get: if signed() && (request.auth.uid == uid || isTournamentManager());
+   allow list: if isTournamentManager();
+   allow create: if isTournamentManager() && uid != request.auth.uid && validTournamentRole(request.resource.data);
+   allow update: if isTournamentManager() && resource.data.role == 'admin' && validTournamentRole(request.resource.data);
+   allow delete: if isTournamentManager() && resource.data.role == 'admin';
+  }
+  match /tournaments/{id} {
+   allow get, list: if signed() && (resource.data.status == 'open' || managesTournaments());
+   allow create: if managesTournaments() && validTournament(request.resource.data) &&
+    request.resource.data.status == 'draft' && request.resource.data.createdBy == request.auth.uid &&
+    request.resource.data.createdAt == request.time;
+   allow update: if managesTournaments() && validTournament(request.resource.data) &&
+    request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+  }
   function signed() { return request.auth != null; }
   function participant(d) { return signed() && (request.auth.uid == d.playerOneId || request.auth.uid == d.playerTwoId); }
   function squad(s, n) {

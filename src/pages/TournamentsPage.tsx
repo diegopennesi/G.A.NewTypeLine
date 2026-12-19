@@ -1,0 +1,111 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { useAuth } from '../features/auth/useAuth'
+import {
+  createTournament, setTournamentAdmin, setTournamentStatus, watchTournamentAdmins, watchTournamentRole,
+  watchTournaments, type Tournament, type TournamentRole,
+} from '../services/tournamentService'
+import './OperationsPages.css'
+
+const roleNames = { manager: 'Gestore', admin: 'Admin', player: 'Giocatore' }
+
+export function TournamentsPage() {
+  const { user } = useAuth()
+  if (!user) return null
+  return <TournamentAccess key={user.uid} uid={user.uid} />
+}
+
+function TournamentAccess({ uid }: { uid: string }) {
+  const [role, setRole] = useState<TournamentRole>()
+  const [failed, setFailed] = useState(false)
+  useEffect(() => watchTournamentRole(uid, role => {
+    setFailed(false)
+    setRole(role)
+  }, () => setFailed(true)), [uid])
+
+  return <div className="operations-page">
+    <h1>Tornei a gironi</h1>
+    {failed ? <p role="alert">Impossibile verificare il tuo accesso ai tornei.</p> : role ?
+      <TournamentPanel key={role} uid={uid} role={role} /> : <p role="status">Verifica dell’accesso…</p>}
+  </div>
+}
+
+function TournamentPanel({ uid, role }: { uid: string; role: TournamentRole }) {
+  const [tournaments, setTournaments] = useState<Tournament[]>()
+  const [admins, setAdmins] = useState<string[]>()
+  const [name, setName] = useState('')
+  const [adminUid, setAdminUid] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const manage = role !== 'player'
+  const manager = role === 'manager'
+
+  useEffect(() => watchTournaments(role, setTournaments, () => setError('Impossibile caricare i tornei.')), [role])
+  useEffect(() => {
+    if (manager) return watchTournamentAdmins(setAdmins, () => setError('Impossibile caricare gli admin.'))
+  }, [manager])
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+    } catch {
+      setError('Impossibile salvare la modifica.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function addTournament(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!name.trim() || busy) return
+    void run(async () => { await createTournament(uid, name); setName('') })
+  }
+
+  function promote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const target = adminUid.trim()
+    if (!target || target === uid || busy) return
+    void run(async () => { await setTournamentAdmin(target, true); setAdminUid('') })
+  }
+
+  return <>
+    <p>Accesso come <strong>{roleNames[role]}</strong></p>
+    {error && <p className="message error" role="alert">{error}</p>}
+    <section className="operation-panel">
+      <h2>{manage ? 'Gestione tornei' : 'Tornei aperti'}</h2>
+      {manage && <form onSubmit={addTournament}>
+        <label className="field">Nome del torneo
+          <input required maxLength={80} value={name} onChange={event => setName(event.target.value)} />
+        </label>
+        <button className="button" disabled={busy || !name.trim()}>Crea bozza</button>
+      </form>}
+      {!tournaments ? <p role="status">Caricamento…</p> : tournaments.length === 0 ? <p>Nessun torneo disponibile.</p> :
+        <ul className="account-preset-list">{tournaments.map(tournament => <li key={tournament.id}>
+          <div><strong>{tournament.name}</strong><small>{tournament.status === 'draft' ? 'Bozza' : 'Aperto'}</small></div>
+          {manage && <button className="button secondary" type="button" disabled={busy}
+            onClick={() => void run(() => setTournamentStatus(tournament.id, tournament.status === 'draft' ? 'open' : 'draft'))}>
+            {tournament.status === 'draft' ? 'Apri ai giocatori' : 'Riporta in bozza'}
+          </button>}
+        </li>)}</ul>}
+    </section>
+    <details className="operation-panel">
+      <summary>Il tuo UID Firebase</summary>
+      <code>{uid}</code>
+    </details>
+    {manager && <section className="operation-panel">
+      <h2>Admin dei tornei</h2>
+      <form onSubmit={promote}>
+        <label className="field">UID dell’account
+          <input required maxLength={128} pattern="[^/]+" value={adminUid} onChange={event => setAdminUid(event.target.value)} />
+        </label>
+        <button className="button" disabled={busy || !adminUid.trim() || adminUid.trim() === uid}>Promuovi ad admin</button>
+      </form>
+      {admins?.length ? <ul className="account-preset-list">{admins.map(admin => <li key={admin}>
+        <div><code>{admin}</code></div>
+        <button className="button secondary" type="button" disabled={busy}
+          onClick={() => void run(() => setTournamentAdmin(admin, false))}>Revoca ruolo</button>
+      </li>)}</ul> : <p>{admins ? 'Nessun admin assegnato.' : 'Caricamento degli admin…'}</p>}
+    </section>}
+  </>
+}
