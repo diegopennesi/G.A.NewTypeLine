@@ -1,0 +1,26 @@
+name: Seed demo league
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: First match week (YYYY-MM-DD)
+        required: true
+        type: string
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    environment: GATypeLine
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --prefix functions
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_GANEWTYPELINE }}
+      - run: node functions/scripts/seedDemoLeague.js
+        env:
+          LEAGUE_DATE: ${{ inputs.date }}
