@@ -1,0 +1,73 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { watchPresets, type Preset } from '../services/accountService'
+import { addLateMember, addMember, decideResult, saveLineup, startLeague, standings, submitResult, watchLeague, watchLineup, watchMatches, watchMembers, weekDate, type LeagueLineup, type LeagueMatch, type LeagueMember, type MatchReview } from '../services/leagueService'
+import type { Tournament, TournamentRole } from '../services/tournamentService'
+import './LeaguePanel.css'
+
+export function LeaguePanel({ tournament, uid, role }: { tournament: Tournament; uid: string; role: TournamentRole }) {
+  const [config, setConfig] = useState<{ startDate?: string; scheduled?: boolean }>({})
+  const [members, setMembers] = useState<LeagueMember[]>([])
+  const [matches, setMatches] = useState<LeagueMatch[]>([])
+  const [presets, setPresets] = useState<Preset[]>([])
+  const [lineup, setLineup] = useState<LeagueLineup | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [uidInput, setUidInput] = useState('')
+  const [name, setName] = useState('')
+  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [now, setNow] = useState(() => Date.now())
+  const [view, setView] = useState<'calendar' | 'table'>('calendar')
+  const [selected, setSelected] = useState<string | null>(null)
+  const [winnerId, setWinnerId] = useState('')
+  const [homeVp, setHomeVp] = useState('')
+  const [awayVp, setAwayVp] = useState('')
+  const [squadId, setSquadId] = useState('')
+  const [deckId, setDeckId] = useState('')
+  const staff = role !== 'player'
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 60000); return () => window.clearInterval(timer) }, [])
+  useEffect(() => {
+    const fail = () => setError('Impossibile caricare la lega. Riprova.')
+    const stops = [watchLeague(tournament.id, setConfig, fail), watchMembers(tournament.id, setMembers, fail), watchMatches(tournament.id, setMatches, fail), watchPresets(uid, setPresets, fail)]
+    return () => stops.forEach(stop => stop())
+  }, [tournament.id, uid])
+  useEffect(() => { if (!selected) return; return watchLineup(tournament.id, selected, uid, setLineup, () => setError('Impossibile caricare le formazioni.')) }, [tournament.id, selected, uid])
+  const names = useMemo(() => Object.fromEntries(members.map(item => [item.id, item.name])), [members])
+  const weeks = [...new Set(matches.map(item => item.week))].sort((a,b) => a-b)
+  const currentWeek = config.startDate ? Math.max(1, Math.floor((now - weekDate(config.startDate, 1).getTime()) / 604800000) + 1) : 1
+  const selectedMatch = matches.find(item => item.id === selected)
+  const myMatch = selectedMatch && (selectedMatch.homeId === uid || selectedMatch.awayId === uid)
+  const eligibleWalkover = selectedMatch?.walkoverAt && now >= selectedMatch.walkoverAt.toMillis()
+  const squads = presets.filter(item => item.kind === 'squad' && item.cards.length === 3)
+  const decks = presets.filter(item => item.kind === 'deck')
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true); setError('')
+    try { await action() } catch (reason) { setError(reason instanceof Error ? reason.message : 'Operazione non riuscita. Riprova.') }
+    finally { setBusy(false) }
+  }
+  function add(event: FormEvent) {
+    event.preventDefault()
+    void run(async () => { if (config.scheduled && config.startDate) await addLateMember(tournament.id, uidInput, name, members, matches, config.startDate); else await addMember(tournament.id, uidInput, name); setUidInput(''); setName('') })
+  }
+  function save(event: FormEvent, walkover = false) {
+    event.preventDefault()
+    if (!selectedMatch) return
+    const squad = walkover ? [] : presets.find(item => item.id === squadId)?.cards ?? []
+    const deck = walkover ? [] : presets.find(item => item.id === deckId)?.cards ?? []
+    const review: MatchReview = { by: uid, winnerId: walkover ? uid : winnerId, homeVp: walkover ? (selectedMatch.homeId === uid ? 50 : 0) : Number(homeVp), awayVp: walkover ? (selectedMatch.awayId === uid ? 50 : 0) : Number(awayVp), squad, deck, squadName: presets.find(item => item.id === squadId)?.name, deckName: presets.find(item => item.id === deckId)?.name, walkover }
+    void run(async () => { await submitResult(tournament.id, selectedMatch, review); setSelected(null) })
+  }
+  return <section className="league-surface" aria-label={`Lega ${tournament.name}`}>
+    <header className="league-head"><div><h3>{tournament.name}</h3><p>{members.length} giocatori · {matches.length} partite · {config.scheduled ? `Settimana ${currentWeek}` : 'Calendario da creare'}</p></div>
+      <div className="league-tabs" role="group" aria-label="Vista lega"><button type="button" aria-pressed={view === 'calendar'} onClick={() => setView('calendar')}>Calendario</button><button type="button" aria-pressed={view === 'table'} onClick={() => setView('table')}>Classifica</button></div></header>
+    {error && <p className="message error" role="alert">{error}</p>}
+    {staff && <div className="league-setup"><form onSubmit={add}><h4>Iscrivi un giocatore</h4><label>UID Firebase<input required value={uidInput} onChange={event => setUidInput(event.target.value)} /></label><label>Nome visibile<input required maxLength={64} value={name} onChange={event => setName(event.target.value)} /></label><button className="button" disabled={busy}>Aggiungi</button></form>{!config.scheduled && <div><h4>Avvio del girone</h4><p>Una partita per giocatore ogni settimana. Andata e ritorno; con un numero dispari un giocatore riposa.</p><label>Prima settimana<input type="date" value={startDate} onChange={event => setStartDate(event.target.value)} /></label><button className="button" disabled={busy || members.length < 2} onClick={() => void run(() => startLeague(tournament.id, members, startDate))}>Crea calendario</button></div>}</div>}
+    {view === 'table' ? <div className="league-table-wrap"><table className="league-table"><thead><tr><th>Pos.</th><th>Giocatore</th><th>Partite</th><th>Vittorie</th><th>PV</th></tr></thead><tbody>{standings(members, matches).map((item, index) => <tr key={item.id}><td>{index + 1}</td><th scope="row">{item.name}</th><td>{item.played}</td><td>{item.wins}</td><td>{item.vp}</td></tr>)}</tbody></table>{!members.length && <p>Nessun giocatore iscritto.</p>}</div> : <div className="league-calendar">{weeks.map(week => <section key={week} className="league-week"><header><h4>Settimana {week}</h4><span>{config.startDate && weekDate(config.startDate, week).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })} · {matches.find(item => item.week === week)?.leg === 1 ? 'Andata' : 'Ritorno'}</span></header><div className="league-fixtures">{matches.filter(item => item.week === week).map(match => {
+      const mine = match.homeId === uid || match.awayId === uid
+      return <button type="button" key={match.id} className="league-fixture" disabled={!mine} onClick={() => { setSelected(match.id); setWinnerId(''); setHomeVp(''); setAwayVp('') }} aria-label={`${names[match.homeId]} contro ${names[match.awayId]}. ${match.status === 'approved' ? 'Risultato approvato' : match.status === 'pending' ? 'In revisione' : 'Da giocare'}`}><span className="league-names"><strong>{names[match.homeId] ?? match.homeId}</strong><span>vs</span><strong>{names[match.awayId] ?? match.awayId}</strong></span><span className={`league-state ${match.status}`}>{match.status === 'approved' ? `${match.review?.homeVp} : ${match.review?.awayVp}` : match.status === 'pending' ? 'In revisione' : 'Da giocare'}</span></button>
+    })}</div></section>)}{config.scheduled && !weeks.length && <p>Calendario in preparazione…</p>}{!config.scheduled && <p>Il calendario apparirà dopo l’avvio della lega.</p>}</div>}
+    {selectedMatch && myMatch && selectedMatch.status === 'pending' && selectedMatch.review?.by !== uid && <div className="league-review"><p>Risultato inviato dall’avversario. In attesa della revisione dello staff.</p><button className="button secondary" onClick={() => setSelected(null)}>Chiudi</button></div>}
+    {selectedMatch && myMatch && selectedMatch.status !== 'approved' && (selectedMatch.status !== 'pending' || selectedMatch.review?.by === uid) && <form className="league-review" onSubmit={save}><div className="league-review-head"><h4>{names[selectedMatch.homeId]} vs {names[selectedMatch.awayId]}</h4><button type="button" className="button secondary" onClick={() => setSelected(null)}>Chiudi</button></div>{selectedMatch.status === 'pending' && <p>Revisione inviata. Puoi correggerla finché lo staff non l’approva.</p>}<label>Vincitore<select required value={winnerId} onChange={event => setWinnerId(event.target.value)}><option value="">Seleziona</option><option value={selectedMatch.homeId}>{names[selectedMatch.homeId]}</option><option value={selectedMatch.awayId}>{names[selectedMatch.awayId]}</option></select></label><div className="league-score"><label>PV {names[selectedMatch.homeId]}<input required type="number" min="0" max="999" value={homeVp} onChange={event => setHomeVp(event.target.value)} /></label><label>PV {names[selectedMatch.awayId]}<input required type="number" min="0" max="999" value={awayVp} onChange={event => setAwayVp(event.target.value)} /></label></div><label>La tua squadra (3 MS)<select required value={squadId} onChange={event => setSquadId(event.target.value)}><option value="">Seleziona</option>{squads.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Il tuo mazzo<select required value={deckId} onChange={event => setDeckId(event.target.value)}><option value="">Seleziona</option>{decks.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button className="button" disabled={busy}>Invia in revisione</button>{eligibleWalkover && selectedMatch.status === 'scheduled' && <button className="button secondary" type="button" disabled={busy} onClick={() => void save({ preventDefault() {} } as FormEvent, true)}>Richiedi vittoria a tavolino · 50 PV</button>}</form>}
+    {selectedMatch && myMatch && <section className="league-review"><h4>La tua formazione</h4><p>{lineup ? `${lineup.squadName} · ${lineup.deckName}` : 'Registra i tuoi 3 MS e il mazzo tattico per le statistiche.'}</p><label>Squadra<select value={squadId} onChange={event => setSquadId(event.target.value)}><option value="">Seleziona</option>{squads.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Mazzo<select value={deckId} onChange={event => setDeckId(event.target.value)}><option value="">Seleziona</option>{decks.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button className="button secondary" disabled={busy || !squadId || !deckId} onClick={() => void run(() => saveLineup(tournament.id, selectedMatch.id, uid, presets.find(item => item.id === squadId)?.cards ?? [], presets.find(item => item.id === deckId)?.cards ?? [], presets.find(item => item.id === squadId)?.name ?? '', presets.find(item => item.id === deckId)?.name ?? ''))}>Salva formazione</button></section>}
+    {staff && <section className="league-approvals"><h4>Revisioni da approvare</h4>{matches.filter(item => item.status === 'pending').length ? matches.filter(item => item.status === 'pending').map(match => <div key={match.id} className="league-approval"><div><strong>{names[match.homeId]} vs {names[match.awayId]}</strong><span>Settimana {match.week} · {match.review?.homeVp}:{match.review?.awayVp} PV · vince {names[match.review?.winnerId ?? '']}{match.review?.walkover ? ' · a tavolino' : ''}</span></div><button className="button" disabled={busy} onClick={() => void run(() => decideResult(tournament.id, match.id, true))}>Approva</button><button className="button secondary" disabled={busy} onClick={() => void run(() => decideResult(tournament.id, match.id, false))}>Respinge</button></div>) : <p>Nessuna revisione in attesa.</p>}</section>}
+  </section>
+}

@@ -1,0 +1,94 @@
+import { collection, doc, onSnapshot, runTransaction, serverTimestamp, writeBatch, type Timestamp } from 'firebase/firestore'
+import { getFirestoreService } from './firestoreService'
+import { roundRobin, type ScheduledFixture } from './leagueSchedule'
+
+export type LeagueMember = { id: string; name: string }
+export type MatchReview = { by: string; winnerId: string; homeVp: number; awayVp: number; squad: string[]; deck: string[]; squadName?: string; deckName?: string; walkover?: boolean; submittedAt?: Timestamp }
+export type LeagueMatch = ScheduledFixture & { walkoverAt?: Timestamp } & { status: 'scheduled' | 'pending' | 'approved'; review?: MatchReview; approvedAt?: Timestamp }
+export type LeagueLineup = { uid: string; squad: string[]; deck: string[]; squadName: string; deckName: string }
+export type LeagueConfig = { startDate?: string; scheduled?: boolean; firstLegEnd?: number }
+const db = getFirestoreService
+export function watchLeague(id: string, onValue: (value: LeagueConfig) => void, onError: (error: Error) => void) {
+  return onSnapshot(doc(db(), 'tournaments', id), snap => onValue(snap.data() ?? {}), onError)
+}
+export function watchMembers(id: string, onValue: (value: LeagueMember[]) => void, onError: (error: Error) => void) {
+  return onSnapshot(collection(db(), 'tournaments', id, 'members'), snap => onValue(snap.docs.map(item => ({ id: item.id, name: item.data().name })).sort((a,b) => a.name.localeCompare(b.name, 'it'))), onError)
+}
+export function watchMatches(id: string, onValue: (value: LeagueMatch[]) => void, onError: (error: Error) => void) {
+  return onSnapshot(collection(db(), 'tournaments', id, 'matches'), snap => onValue(snap.docs.map(item => ({ ...item.data(), id: item.id } as LeagueMatch)).sort((a,b) => a.week - b.week || a.id.localeCompare(b.id))), onError)
+}
+export async function addMember(id: string, uid: string, name: string) {
+  if (!uid.trim() || !name.trim()) throw new Error('Inserisci UID e nome del giocatore.')
+  await runTransaction(db(), async transaction => {
+    const tournament = await transaction.get(doc(db(), 'tournaments', id))
+    if (tournament.data()?.scheduled) throw new Error('Usa la funzione di iscrizione tardiva.')
+    transaction.set(doc(db(), 'tournaments', id, 'members', uid.trim()), { name: name.trim() })
+  })
+}
+export async function startLeague(id: string, members: LeagueMember[], startDate: string) {
+  if (members.length < 2) throw new Error('Servono almeno due giocatori.')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) throw new Error('Scegli una data di inizio.')
+  const fixtures = roundRobin(members.map(item => item.id))
+  const batch = writeBatch(db())
+  fixtures.forEach(item => batch.set(doc(db(), 'tournaments', id, 'matches', item.id), { ...item, status: 'scheduled', walkoverAt: weekDate(startDate, item.week + 2) }))
+  batch.update(doc(db(), 'tournaments', id), { scheduled: true, startDate, firstLegEnd: Math.max(...fixtures.filter(item => item.leg === 1).map(item => item.week)), startAt: new Date(`${startDate}T12:00:00Z`) })
+  await batch.commit()
+}
+export async function addLateMember(id: string, uid: string, name: string, members: LeagueMember[], matches: LeagueMatch[], startDate: string) {
+  const target = uid.trim()
+  if (!target || !name.trim() || members.some(item => item.id === target)) throw new Error('Controlla UID e nome.')
+  const currentWeek = Math.max(1, Math.floor((Date.now() - weekDate(startDate, 1).getTime()) / 604800000) + 1)
+  const firstEnd = Math.max(0, ...matches.filter(item => item.leg === 1).map(item => item.week))
+  if (currentWeek > firstEnd) throw new Error('Le iscrizioni sono chiuse dopo l’ultima settimana di andata.')
+  if (matches.length + members.length * 2 > 400) throw new Error('Calendario troppo grande per un solo aggiornamento.')
+  const batch = writeBatch(db())
+  batch.set(doc(db(), 'tournaments', id, 'members', target), { name: name.trim() })
+  batch.update(doc(db(), 'tournaments', id), { firstLegEnd: firstEnd + members.length })
+  const shift = members.length
+  matches.filter(item => item.leg === 2).forEach(item => batch.update(doc(db(), 'tournaments', id, 'matches', item.id), { week: item.week + shift, walkoverAt: weekDate(startDate, item.week + shift + 2) }))
+  members.forEach((opponent, index) => {
+    const week = firstEnd + index + 1
+    const first = { id: `late-a-${target}-${index}`, leg: 1, week, homeId: target, awayId: opponent.id }
+    const secondWeek = Math.max(...matches.map(item => item.week)) + shift + index + 1
+    const second = { id: `late-r-${target}-${index}`, leg: 2, week: secondWeek, homeId: opponent.id, awayId: target }
+    for (const fixture of [first, second]) batch.set(doc(db(), 'tournaments', id, 'matches', fixture.id), { ...fixture, status: 'scheduled', walkoverAt: weekDate(startDate, fixture.week + 2) })
+  })
+  await batch.commit()
+}
+export function watchLineup(id: string, matchId: string, uid: string, onValue: (value: LeagueLineup | null) => void, onError: (error: Error) => void) {
+  return onSnapshot(doc(db(), 'tournaments', id, 'matches', matchId, 'lineups', uid), snap => onValue(snap.exists() ? { uid, ...snap.data() } as LeagueLineup : null), onError)
+}
+export async function saveLineup(id: string, matchId: string, uid: string, squad: string[], deck: string[], squadName: string, deckName: string) {
+  const batch = writeBatch(db())
+  batch.set(doc(db(), 'tournaments', id, 'matches', matchId, 'lineups', uid), { squad, deck, squadName, deckName })
+  await batch.commit()
+}
+export async function submitResult(id: string, match: LeagueMatch, review: MatchReview) {
+  await runTransaction(db(), async transaction => {
+    const ref = doc(db(), 'tournaments', id, 'matches', match.id)
+    const current = await transaction.get(ref)
+    if (current.data()?.status === 'approved') throw new Error('Risultato già approvato.')
+    transaction.update(ref, { status: 'pending', review: { by: review.by, winnerId: review.winnerId, homeVp: review.homeVp, awayVp: review.awayVp, walkover: !!review.walkover, submittedAt: serverTimestamp() } })
+    if (!review.walkover) transaction.set(doc(db(), 'tournaments', id, 'matches', match.id, 'lineups', review.by), { squad: review.squad, deck: review.deck, squadName: review.squadName, deckName: review.deckName })
+  })
+}
+export async function decideResult(id: string, matchId: string, approve: boolean) {
+  await runTransaction(db(), async transaction => {
+    const ref = doc(db(), 'tournaments', id, 'matches', matchId)
+    const current = await transaction.get(ref)
+    if (current.data()?.status !== 'pending') throw new Error('Nessuna revisione in attesa.')
+    transaction.update(ref, approve ? { status: 'approved', approvedAt: serverTimestamp() } : { status: 'scheduled', review: null })
+  })
+}
+export function weekDate(startDate: string, week: number) {
+  const date = new Date(`${startDate}T12:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + 7 * (week - 1))
+  return date
+}
+export function standings(members: LeagueMember[], matches: LeagueMatch[]) {
+  return members.map(member => {
+    const played = matches.filter(match => match.status === 'approved' && (match.homeId === member.id || match.awayId === member.id))
+    return { ...member, played: played.length, wins: played.filter(match => match.review?.winnerId === member.id).length,
+      vp: played.reduce((sum, match) => sum + (match.homeId === member.id ? match.review?.homeVp ?? 0 : match.review?.awayVp ?? 0), 0) }
+  }).sort((a,b) => b.wins - a.wins || b.vp - a.vp || a.name.localeCompare(b.name, 'it'))
+}
