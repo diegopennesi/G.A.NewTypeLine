@@ -37,6 +37,8 @@ function TournamentPanel({ uid, role, defaultName }: { uid: string; role: Tourna
   const [admins, setAdmins] = useState<string[]>()
   const [activeTournament, setActiveTournament] = useState<string | null>(null)
   const [name, setName] = useState('')
+  const [earliestStart] = useState(() => new Date(Date.now() + 86400000).toISOString().slice(0, 10))
+  const [newStartDate, setNewStartDate] = useState(earliestStart)
   const [adminUid, setAdminUid] = useState('')
   const [joinCode, setJoinCode] = useState('')
   const [busy, setBusy] = useState(false)
@@ -64,7 +66,7 @@ function TournamentPanel({ uid, role, defaultName }: { uid: string; role: Tourna
   function addTournament(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!name.trim() || busy) return
-    void run(async () => { await createTournament(uid, name); setName('') })
+    void run(async () => { await createTournament(uid, name, newStartDate); setName('') })
   }
 
   function openByCode(event: FormEvent<HTMLFormElement>) {
@@ -95,11 +97,12 @@ function TournamentPanel({ uid, role, defaultName }: { uid: string; role: Tourna
         <label className="field">Nome del torneo
           <input required maxLength={80} value={name} onChange={event => setName(event.target.value)} />
         </label>
-        <button className="button" disabled={busy || !name.trim()}>Crea bozza</button>
+        <label className="field">Data di inizio della lega<input required type="date" min={earliestStart} value={newStartDate} onChange={event => setNewStartDate(event.target.value)} /></label>
+        <button className="button" disabled={busy || !name.trim() || !newStartDate}>Crea bozza</button>
       </form>}
       {!tournaments ? <p role="status">Caricamento…</p> : tournaments.length === 0 ? <p>Nessun torneo disponibile.</p> :
         <ul className="account-preset-list">{tournaments.map(tournament => <li key={tournament.id}>
-          <div><strong>{tournament.name}</strong><small>{tournament.status === 'draft' ? 'Bozza' : `Aperto · Codice ${tournament.id.slice(-8).toUpperCase()}`}</small></div>
+          <div><strong>{tournament.name}</strong><small>{tournament.status === 'draft' ? `Bozza${tournament.startDate ? ` · Inizio ${tournament.startDate}` : ''}` : `Aperto · Inizio ${tournament.startDate ?? 'da definire'} · Codice ${tournament.id.slice(-8).toUpperCase()}`}</small></div>
           {tournament.status === 'open' && <JoinLeagueAction tournament={tournament} uid={uid} defaultName={defaultName} />}
           <button type="button" className="button secondary" aria-expanded={activeTournament === tournament.id} onClick={() => setActiveTournament(activeTournament === tournament.id ? null : tournament.id)}>{activeTournament === tournament.id ? 'Chiudi lega' : 'Apri lega'}</button>
           {manage && <button className="button secondary" type="button" disabled={busy}
@@ -145,8 +148,7 @@ function JoinLeagueAction({ tournament, uid, defaultName }: { tournament: Tourna
     const stopRequest = watchOwnJoinRequest(tournament.id, uid, setRequest, failed)
     return () => { stopMember(); stopRequest() }
   }, [tournament.id, uid])
-  const closed = !!(tournament.scheduled && tournament.startAt && tournament.firstLegEnd &&
-    now >= tournament.startAt.toMillis() + tournament.firstLegEnd * 7 * 86400000)
+  const closed = !!(tournament.startAt && now >= tournament.startAt.toMillis())
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setBusy(true); setError('')

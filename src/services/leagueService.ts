@@ -1,6 +1,7 @@
 import { collection, doc, onSnapshot, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch, type Timestamp, type Transaction, type DocumentData } from 'firebase/firestore'
 import { getFirestoreService } from './firestoreService'
 import { roundRobin, type ScheduledFixture } from './leagueSchedule'
+import { tournamentStart } from './tournamentService'
 
 export type LeagueMember = { id: string; name: string }
 export type JoinRequest = { id: string; name: string; status: 'pending' | 'approved' | 'rejected'; requestedAt: Timestamp; decidedAt?: Timestamp; decidedBy?: string }
@@ -9,7 +10,7 @@ export type LeagueMatch = ScheduledFixture & { walkoverAt?: Timestamp } & { stat
 export type LeagueLineup = { uid: string; squad: string[]; deck: string[]; squadName: string; deckName: string }
 export type LeagueAudit = { id: string; matchId: string; action: 'registered' | 'updated' | 'approved' | 'rejected' | 'corrected'; by: string; at: Timestamp; reason: string; before: ResultSnapshot; after: ResultSnapshot }
 export type ResultSnapshot = { status: string; winnerId: string | null; homeVp: number | null; awayVp: number | null; walkover: boolean }
-export type LeagueConfig = { startDate?: string; scheduled?: boolean; firstLegEnd?: number }
+export type LeagueConfig = { startDate?: string; startAt?: Timestamp; scheduled?: boolean; firstLegEnd?: number }
 const db = getFirestoreService
 export function watchLeague(id: string, onValue: (value: LeagueConfig) => void, onError: (error: Error) => void) {
   return onSnapshot(doc(db(), 'tournaments', id), snap => onValue(snap.data() ?? {}), onError)
@@ -53,19 +54,18 @@ export async function addMember(id: string, uid: string, name: string, approvedB
 }
 export async function startLeague(id: string, members: LeagueMember[], startDate: string) {
   if (members.length < 2) throw new Error('Servono almeno due giocatori.')
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) throw new Error('Scegli una data di inizio.')
+  tournamentStart(startDate)
   const fixtures = roundRobin(members.map(item => item.id))
   const batch = writeBatch(db())
   fixtures.forEach(item => batch.set(doc(db(), 'tournaments', id, 'matches', item.id), { ...item, status: 'scheduled', walkoverAt: weekDate(startDate, item.week + 2) }))
-  batch.update(doc(db(), 'tournaments', id), { scheduled: true, startDate, firstLegEnd: Math.max(...fixtures.filter(item => item.leg === 1).map(item => item.week)), startAt: new Date(`${startDate}T12:00:00Z`) })
+  batch.update(doc(db(), 'tournaments', id), { scheduled: true, firstLegEnd: Math.max(...fixtures.filter(item => item.leg === 1).map(item => item.week)) })
   await batch.commit()
 }
-export async function addLateMember(id: string, uid: string, name: string, members: LeagueMember[], matches: LeagueMatch[], startDate: string, approvedBy?: string) {
+export async function addLateMember(id: string, uid: string, name: string, members: LeagueMember[], matches: LeagueMatch[], startDate: string, approvedBy?: string, startAt?: Timestamp) {
   const target = uid.trim()
   if (!target || !name.trim() || members.some(item => item.id === target)) throw new Error('Controlla UID e nome.')
-  const currentWeek = Math.max(1, Math.floor((Date.now() - weekDate(startDate, 1).getTime()) / 604800000) + 1)
+  if (Date.now() >= (startAt?.toMillis() ?? tournamentStart(startDate).getTime())) throw new Error('Le iscrizioni sono chiuse: la lega è iniziata.')
   const firstEnd = Math.max(0, ...matches.filter(item => item.leg === 1).map(item => item.week))
-  if (currentWeek > firstEnd) throw new Error('Le iscrizioni sono chiuse dopo l’ultima settimana di andata.')
   if (matches.length + members.length * 2 > 400) throw new Error('Calendario troppo grande per un solo aggiornamento.')
   const batch = writeBatch(db())
   batch.set(doc(db(), 'tournaments', id, 'members', target), { name: name.trim() })
