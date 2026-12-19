@@ -11,6 +11,7 @@ import type { Game } from '../models/game'
 import { activationQueue, initialActivation, nextActivation } from '../models/activation'
 import { removePreset, saveAvatar, savePreset } from './accountService'
 import { getFirestoreService } from './firestoreService'
+import { startLeague } from './leagueService'
 vi.mock('./firestoreService', () => ({ getFirestoreService: vi.fn() }))
 
 let environment: RulesTestEnvironment
@@ -667,4 +668,35 @@ it('closes tournament enrollment at the configured start date before or after ca
   await assertFails(setDoc(doc(player, 'tournaments', 'dated-started', 'joinRequests', 'dated-player'), { name: 'PG', status: 'pending', requestedAt: serverTimestamp() }))
   await assertFails(setDoc(doc(manager, 'tournaments', 'dated-started', 'members', 'dated-player'), { name: 'PG' }))
   await assertSucceeds(setDoc(doc(manager, 'tournaments', 'dated-future', 'members', 'dated-player'), { name: 'PG' }))
+})
+
+it('creates the calendar when the start date is today', async () => {
+  const id = 'today-league'
+  const uid = 'today-manager'
+  const members = Array.from({ length: 6 }, (_, index) => ({ id: `today-player-${index}`, name: `Player ${index}` }))
+  const today = new Date().toISOString().slice(0, 10)
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore()
+    await setDoc(doc(db, 'tournamentRoles', uid), { role: 'manager' })
+    await setDoc(doc(db, 'tournaments', id), { name: 'Today', status: 'open', createdBy: uid, createdAt: new Date(), scheduled: false, startDate: today, startAt: new Date(`${today}T00:00:00Z`) })
+    for (const member of members) await setDoc(doc(db, 'tournaments', id, 'members', member.id), { name: member.name })
+  })
+  vi.mocked(getFirestoreService).mockReturnValue(environment.authenticatedContext(uid).firestore() as unknown as ReturnType<typeof getFirestoreService>)
+  await assertSucceeds(startLeague(id, members, today))
+  const matches = await getDocs(collection(environment.authenticatedContext(uid).firestore(), 'tournaments', id, 'matches'))
+  expect(matches.size).toBe(30)
+})
+
+it('allows staff to move an unscheduled league start to today', async () => {
+  const id = 'moved-to-today'
+  const uid = 'today-date-manager'
+  const today = new Date().toISOString().slice(0, 10)
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore()
+    await setDoc(doc(db, 'tournamentRoles', uid), { role: 'manager' })
+    await setDoc(doc(db, 'tournaments', id), { name: 'Today', status: 'open', createdBy: uid, createdAt: new Date(), scheduled: false, startDate: '2099-01-01', startAt: new Date('2099-01-01') })
+  })
+  const db = environment.authenticatedContext(uid).firestore()
+  await assertSucceeds(updateDoc(doc(db, 'tournaments', id), { startDate: today, startAt: new Date(`${today}T00:00:00Z`) }))
+  expect((await getDoc(doc(db, 'tournaments', id))).data()?.startDate).toBe(today)
 })
