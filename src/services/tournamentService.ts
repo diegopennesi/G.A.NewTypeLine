@@ -2,7 +2,7 @@ import { addDoc, collection, deleteDoc, doc, onSnapshot, query, serverTimestamp,
 import { getFirestoreService } from './firestoreService'
 
 export type TournamentRole = 'manager' | 'admin' | 'player'
-export type Tournament = { id: string; name: string; status: 'draft' | 'open'; scheduled?: boolean; startDate?: string; startAt?: Timestamp; firstLegEnd?: number }
+export type Tournament = { id: string; name: string; status: 'draft' | 'open' | 'closed'; scheduled?: boolean; startDate?: string; startAt?: Timestamp; firstLegEnd?: number }
 
 export function watchTournamentRole(uid: string, onRole: (role: TournamentRole) => void, onError: (error: Error) => void) {
   return onSnapshot(doc(getFirestoreService(), 'tournamentRoles', uid), snapshot => {

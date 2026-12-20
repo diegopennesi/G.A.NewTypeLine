@@ -27,3 +27,5 @@
 .site-header .brand { display: inline-flex; align-items: center; gap: .65rem; min-height: 44px; letter-spacing: -.015em; }
 .site-header .button { min-height: 44px; }
 :focus-visible { outline: 2px solid var(--hangar-accent); outline-offset: 3px; }
+.user-menu .account-top-name{display:block;max-width:9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:420px){.user-menu .account-top-name{max-width:6.5rem}.user-menu{gap:.4rem}}

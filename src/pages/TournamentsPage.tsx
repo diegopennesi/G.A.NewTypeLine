@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useAuth } from '../features/auth/useAuth'
 import {
   createTournament, setTournamentAdmin, setTournamentStatus, watchTournamentAdmins, watchTournamentRole,
@@ -14,7 +14,7 @@ const roleNames = { manager: 'Gestore', admin: 'Admin', player: 'Giocatore' }
 export function TournamentsPage() {
   const { user } = useAuth()
   if (!user) return null
-  return <TournamentAccess key={user.uid} uid={user.uid} defaultName={user.displayName ?? ''} />
+  return <TournamentAccess key={user.uid} uid={user.uid} defaultName={user.displayName || user.email || 'Account'} />
 }
 
 function TournamentAccess({ uid, defaultName }: { uid: string; defaultName: string }) {
@@ -41,6 +41,9 @@ function TournamentPanel({ uid, role, defaultName }: { uid: string; role: Tourna
   const [newStartDate, setNewStartDate] = useState(earliestStart)
   const [adminUid, setAdminUid] = useState('')
   const [joinCode, setJoinCode] = useState('')
+  const [closingTournament, setClosingTournament] = useState<Tournament | null>(null)
+  const [closePhrase, setClosePhrase] = useState('')
+  const closeDialog = useRef<HTMLDialogElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const manage = role !== 'player'
@@ -87,12 +90,25 @@ function TournamentPanel({ uid, role, defaultName }: { uid: string; role: Tourna
     if (!target || target === uid || busy) return
     void run(async () => { await setTournamentAdmin(target, true); setAdminUid('') })
   }
+  function askToClose(tournament: Tournament) {
+    setClosingTournament(tournament)
+    setClosePhrase('')
+    closeDialog.current?.showModal()
+  }
+  async function confirmClose(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!closingTournament || closePhrase !== 'CHIUDI LEGA') return
+    setBusy(true); setError('')
+    try { await setTournamentStatus(closingTournament.id, 'closed'); closeDialog.current?.close() }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Impossibile chiudere la lega.') }
+    finally { setBusy(false) }
+  }
 
   return <>
     <p className="tournament-role">Accesso come <strong>{roleNames[role]}</strong></p>
     {error && <p className="message error" role="alert">{error}</p>}
     <details className="operation-panel tournament-code-panel"><summary>Hai un codice torneo?</summary><form className="tournament-code-form" onSubmit={openByCode}><label className="field">Codice torneo<input required value={joinCode} onChange={event => setJoinCode(event.target.value)} placeholder="Inserisci il codice" /></label><button className="button secondary" disabled={!joinCode.trim()}>Apri torneo</button></form></details>
-    <section className="operation-panel">
+    {activeTournament ? <div className="tournament-return"><span>Stai visualizzando {tournaments?.find(item => item.id === activeTournament)?.name}</span><button type="button" className="button secondary" onClick={() => setActiveTournament(null)}>Tutte le leghe</button>{manage && tournaments?.filter(item => item.id === activeTournament && item.status === 'draft').map(item => <button key={item.id} type="button" className="button" disabled={busy} onClick={() => void run(() => setTournamentStatus(item.id, 'open'))}>Apri ai giocatori</button>)}{manage && tournaments?.filter(item => item.id === activeTournament && item.status === 'open').map(item => <button key={item.id} type="button" className="button secondary tournament-close" onClick={() => askToClose(item)}>Chiudi lega</button>)}</div> : <section className="operation-panel">
       <h2>{manage ? 'Gestione tornei' : 'Tornei aperti'}</h2>
       {manage && <details className="tournament-create"><summary>Crea un torneo</summary><form onSubmit={addTournament}>
         <label className="field">Nome del torneo
@@ -103,22 +119,16 @@ function TournamentPanel({ uid, role, defaultName }: { uid: string; role: Tourna
       </form></details>}
       {!tournaments ? <p role="status">Caricamento…</p> : tournaments.length === 0 ? <p>Nessun torneo disponibile.</p> :
         <ul className="account-preset-list tournament-list">{tournaments.map(tournament => <li key={tournament.id} className={activeTournament === tournament.id ? 'is-active' : ''}>
-          <div><strong>{tournament.name}</strong><small>{tournament.status === 'draft' ? 'Bozza' : tournament.scheduled ? 'Calendario creato' : 'Iscrizioni aperte'} · Inizio {tournament.startDate ?? 'da definire'}</small></div>
+          <div><strong>{tournament.name}</strong><small>{tournament.status === 'closed' ? 'Lega chiusa' : tournament.status === 'draft' ? 'Bozza' : tournament.scheduled ? 'Calendario creato' : 'Iscrizioni aperte'} · Inizio {tournament.startDate ?? 'da definire'}</small></div>
           {tournament.status === 'open' && <JoinLeagueAction tournament={tournament} uid={uid} defaultName={defaultName} />}
           <button type="button" className="button secondary" aria-expanded={activeTournament === tournament.id} onClick={() => setActiveTournament(activeTournament === tournament.id ? null : tournament.id)}>{activeTournament === tournament.id ? 'Nascondi' : 'Vai alla lega'}</button>
-          {manage && <button className="button secondary" type="button" disabled={busy}
-            onClick={() => void run(() => setTournamentStatus(tournament.id, tournament.status === 'draft' ? 'open' : 'draft'))}>
-            {tournament.status === 'draft' ? 'Apri ai giocatori' : 'Riporta in bozza'}
-          </button>}
+          {manage && tournament.status === 'draft' && <button className="button secondary" type="button" disabled={busy} onClick={() => void run(() => setTournamentStatus(tournament.id, 'open'))}>Apri ai giocatori</button>}
+          {manage && tournament.status === 'open' && <button className="button secondary tournament-close" type="button" disabled={busy} onClick={() => askToClose(tournament)}>Chiudi lega</button>}
         </li>)}</ul>}
-    </section>
+    </section>}
     {tournaments?.filter(tournament => tournament.id === activeTournament).map(tournament => <div id="active-league" key={tournament.id}><LeaguePanel tournament={tournament} uid={uid} role={role} defaultName={defaultName} /></div>)}
-    <details className="operation-panel">
-      <summary>Il tuo UID Firebase</summary>
-      <code>{uid}</code>
-    </details>
     {manager && <details className="operation-panel tournament-admins">
-      <summary>Gestione admin</summary>
+      <summary>Promuovi ad admin</summary>
       <form onSubmit={promote}>
         <label className="field">UID dell’account
           <input required maxLength={128} pattern="[^/]+" value={adminUid} onChange={event => setAdminUid(event.target.value)} />
@@ -131,6 +141,7 @@ function TournamentPanel({ uid, role, defaultName }: { uid: string; role: Tourna
           onClick={() => void run(() => setTournamentAdmin(admin, false))}>Revoca ruolo</button>
       </li>)}</ul> : <p>{admins ? 'Nessun admin assegnato.' : 'Caricamento degli admin…'}</p>}
     </details>}
+    <dialog ref={closeDialog} className="tournament-close-dialog" aria-labelledby="close-league-title" onClose={() => setClosingTournament(null)}><form onSubmit={confirmClose}><h2 id="close-league-title">Sei sicuro?</h2><p>Chiudendo <strong>{closingTournament?.name}</strong>, nessuno potrà più iscriversi o modificare risultati e partite. La lega resterà consultabile allo staff.</p><label>Scrivi CHIUDI LEGA per confermare<input autoComplete="off" value={closePhrase} onChange={event => setClosePhrase(event.target.value)} /></label>{error && <p role="alert" className="message error">{error}</p>}<div className="tournament-dialog-actions"><button type="button" className="button secondary" onClick={() => closeDialog.current?.close()}>Annulla</button><button type="submit" className="button" disabled={busy || closePhrase !== 'CHIUDI LEGA'}>Chiudi lega</button></div></form></dialog>
   </>
 }
 

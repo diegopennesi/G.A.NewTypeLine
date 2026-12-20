@@ -18,8 +18,8 @@ export function AppLayout() {
   return <div className="app-shell">
     <SiteTopBar>
       <div className="user-menu">
-        <Link className="button secondary account-link" to="/account">
-          {avatar && ('src' in avatar ? <img src={avatar.src} alt="" /> : <span className="account-mystery" aria-hidden="true">?</span>)}Account
+        <Link className="button secondary account-link" to="/account" aria-label={`Account di ${user?.displayName || user?.email || 'utente'}`}>
+          {avatar && ('src' in avatar ? <img src={avatar.src} alt="" /> : <span className="account-mystery" aria-hidden="true">?</span>)}<span className="account-top-name">{user?.displayName || user?.email || 'Account'}</span>
         </Link>
         <button className="button secondary" type="button" onClick={() => void signOut()}>Esci</button>
       </div>

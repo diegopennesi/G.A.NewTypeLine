@@ -28,3 +28,27 @@
 .league-fixture:focus-visible,.league-management>summary:focus-visible,.league-lineup>summary:focus-visible{outline:2px solid var(--hangar-accent);outline-offset:2px}
 @media(max-width:650px){.league-head{display:grid}.league-head h2{font-size:1.35rem}.league-setup{grid-template-columns:1fr}.league-match-editor{padding:.8rem}.league-fixtures{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.league-surface *{scroll-behavior:auto!important}}
+.league-management>summary{list-style:none;justify-content:flex-start}
+.league-management>summary::-webkit-details-marker,.league-closed-matches>summary::-webkit-details-marker{display:none}
+.league-management>summary::before,.league-closed-matches>summary::before{content:"";width:0;height:0;flex:none;border-top:.36rem solid transparent;border-bottom:.36rem solid transparent;border-left:.46rem solid var(--hangar-accent);transition:transform .18s ease}
+.league-management[open]>summary::before,.league-closed-matches[open]>summary::before{transform:rotate(90deg)}
+.league-management>summary span:first-child{color:var(--hangar-text);font-size:1rem;font-weight:750}
+.league-management>summary .league-alert{margin-left:auto;display:inline-grid;place-items:center;width:1.35rem;height:1.35rem;border-radius:50%;background:var(--hangar-accent);color:#171717;font-size:.86rem;font-weight:900}
+.league-management-content{gap:0}
+.league-management .league-approvals{padding:.8rem 0;border:0;border-top:1px solid var(--hangar-border);border-radius:0;background:transparent}
+.league-management .league-approvals>p{margin:.25rem 0;color:var(--hangar-muted);font-size:.86rem}
+.league-management .league-setup{grid-template-columns:1fr}
+.league-management .league-setup>*{border:0;border-top:1px solid var(--hangar-border);border-radius:0;background:transparent;padding:.85rem 0}
+.league-closed-matches{border:1px solid var(--hangar-border);border-radius:.55rem;background:var(--hangar-deck)}
+.league-closed-matches>summary{display:flex;align-items:center;gap:.7rem;min-height:48px;padding:.7rem 1rem;cursor:pointer;list-style:none;font-weight:750}
+.league-closed-matches>summary span{margin-left:auto;color:var(--hangar-muted);font-variant-numeric:tabular-nums}
+.league-closed-body{display:grid;gap:.75rem;padding:0 1rem 1rem}
+.league-closed-body>label{max-width:16rem}
+.league-closed-list{display:grid;gap:0;margin:0;padding:0;list-style:none}
+.league-closed-list li{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.65rem 0;border-top:1px solid var(--hangar-border)}
+.league-closed-list li>div{display:grid;gap:.15rem;min-width:0;overflow-wrap:anywhere}
+.league-closed-list li strong{font-size:.9rem}
+.league-closed-list li span{color:var(--hangar-muted);font-size:.78rem}
+.league-closed-list .button{min-height:40px;padding:.35rem .7rem;flex:none}
+.league-closed-matches>summary:focus-visible{outline:2px solid var(--hangar-accent);outline-offset:2px}
+@media(max-width:420px){.league-closed-list li{align-items:flex-start}.league-closed-list .button{font-size:.8rem}}
