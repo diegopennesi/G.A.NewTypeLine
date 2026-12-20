@@ -14,3 +14,22 @@
 @media(max-width:600px){.tournament-list li{display:grid;grid-template-columns:1fr 1fr}.tournament-list li>div:first-child,.tournament-list li>.tournament-join-action,.tournament-list li>.tournament-join-status{grid-column:1/-1}.tournament-list li>.button{width:100%;padding-inline:.4rem}}
 #active-league{scroll-margin-top:1rem}
 @media(prefers-reduced-motion:reduce){#active-league{scroll-behavior:auto}}
+.tournament-page-heading{display:flex;align-items:baseline;justify-content:space-between;gap:.5rem 1rem;flex-wrap:wrap}
+.tournament-page-heading h1{margin-bottom:.25rem}
+.tournament-page-heading p{margin:0;color:var(--hangar-accent);font-weight:700;overflow-wrap:anywhere}
+.tournament-return{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;padding:.7rem .85rem;margin-bottom:.75rem;border:1px solid var(--hangar-border);border-radius:.55rem;background:var(--hangar-deck)}
+.tournament-return>span{flex:1 1 11rem;color:var(--hangar-muted);font-size:.85rem}
+.tournament-close{color:var(--hangar-text)}
+.tournament-admins summary{list-style:none;width:100%}
+.tournament-admins summary::-webkit-details-marker{display:none}
+.tournament-admins summary::before{content:"";width:0;height:0;margin-right:.65rem;border-top:.38rem solid transparent;border-bottom:.38rem solid transparent;border-left:.48rem solid var(--hangar-accent);transition:transform .18s ease}
+.tournament-admins[open] summary::before{transform:rotate(90deg)}
+.tournament-close-dialog{width:min(92vw,29rem);max-height:calc(100dvh - 2rem);padding:1.25rem;border:1px solid var(--hangar-control-border);border-radius:.65rem;background:var(--hangar-panel);color:var(--hangar-text)}
+.tournament-close-dialog::backdrop{background:rgba(0,0,0,.72)}
+.tournament-close-dialog form{display:grid;gap:1rem}
+.tournament-close-dialog h2,.tournament-close-dialog p{margin:0}
+.tournament-close-dialog p{line-height:1.5;color:var(--hangar-muted)}
+.tournament-close-dialog label{display:grid;gap:.4rem;font-weight:700}
+.tournament-close-dialog input{width:100%;min-height:44px;padding:.55rem;border:1px solid var(--hangar-control-border);border-radius:.35rem;background:var(--hangar-deck);color:var(--hangar-text);font:inherit}
+.tournament-dialog-actions{display:flex;justify-content:flex-end;gap:.6rem;flex-wrap:wrap}
+@media(max-width:600px){.tournament-return>.button{flex:1 1 8rem}.tournament-dialog-actions>.button{flex:1}}

@@ -700,3 +700,30 @@ it('allows staff to move an unscheduled league start to today', async () => {
   await assertSucceeds(updateDoc(doc(db, 'tournaments', id), { startDate: today, startAt: new Date(`${today}T00:00:00Z`) }))
   expect((await getDoc(doc(db, 'tournaments', id))).data()?.startDate).toBe(today)
 })
+
+it('closes a league permanently and blocks enrollment and match changes', async () => {
+  const id = 'closed-league-rules'
+  const managerId = 'closing-manager'
+  const playerId = 'closing-player'
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore()
+    await setDoc(doc(db, 'tournamentRoles', managerId), { role: 'manager' })
+    await setDoc(doc(db, 'tournaments', id), { name: 'Lega', status: 'open', createdBy: managerId, createdAt: new Date(), scheduled: true, startDate: '2099-01-01', startAt: new Date('2099-01-01'), firstLegEnd: 1 })
+    await setDoc(doc(db, 'tournaments', id, 'members', managerId), { name: 'Gestore' })
+    await setDoc(doc(db, 'tournaments', id, 'members', playerId), { name: 'Giocatore' })
+    await setDoc(doc(db, 'tournaments', id, 'matches', 'a-1-0'), { id: 'a-1-0', leg: 1, week: 1, homeId: managerId, awayId: playerId, status: 'scheduled', walkoverAt: new Date('2099-01-15') })
+  })
+  const manager = environment.authenticatedContext(managerId).firestore()
+  const player = environment.authenticatedContext(playerId).firestore()
+  const outsider = environment.authenticatedContext('closing-outsider').firestore()
+  const league = doc(manager, 'tournaments', id)
+  const lineup = doc(player, 'tournaments', id, 'matches', 'a-1-0', 'lineups', playerId)
+  await assertSucceeds(setDoc(lineup, { squad: ['ST01-U001', 'ST01-U002', 'ST01-U003'], deck: ['ST01-T01', 'ST01-T02', 'ST01-T03', 'ST01-T04', 'ST01-T05', 'ST01-T06', 'ST01-T07', 'ST01-T08', 'ST01-T09'], squadName: 'Team', deckName: 'Deck' }))
+  await assertSucceeds(updateDoc(league, { status: 'closed' }))
+  await assertSucceeds(getDoc(league))
+  await assertFails(updateDoc(league, { status: 'open' }))
+  await assertFails(setDoc(doc(outsider, 'tournaments', id, 'joinRequests', 'closing-outsider'), { name: 'Tardivo', status: 'pending', requestedAt: serverTimestamp() }))
+  await assertFails(setDoc(doc(manager, 'tournaments', id, 'members', 'late-player'), { name: 'Tardivo' }))
+  await assertFails(updateDoc(lineup, { squadName: 'Team aggiornato' }))
+  await assertFails(updateDoc(doc(player, 'tournaments', id, 'matches', 'a-1-0'), { status: 'pending' }))
+})

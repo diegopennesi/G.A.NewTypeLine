@@ -15,7 +15,7 @@ service cloud.firestore {
   function validTournament(d) {
    return d.keys().hasOnly(['name','status','createdBy','createdAt','scheduled','startDate','firstLegEnd','startAt']) &&
     d.name is string && d.name.size() > 0 && d.name.size() <= 80 &&
-    d.status in ['draft','open'] && d.get('scheduled', false) is bool && (d.get('startDate', '') is string) && d.get('firstLegEnd', 0) is int &&
+    d.status in ['draft','open','closed'] && d.get('scheduled', false) is bool && (d.get('startDate', '') is string) && d.get('firstLegEnd', 0) is int &&
     (d.get('startAt', request.time) is timestamp) && d.createdBy is string && d.createdAt is timestamp;
   }
   match /tournamentRoles/{uid} {
@@ -66,7 +66,7 @@ service cloud.firestore {
   match /tournaments/{id} {
    match /audit/{eventId} {
     allow read: if signed() && (tournamentOpen(id) || managesTournaments());
-    allow create: if signed() && request.resource.data.keys().hasOnly(['matchId','action','by','at','reason','before','after']) &&
+    allow create: if signed() && tournamentOpen(id) && request.resource.data.keys().hasOnly(['matchId','action','by','at','reason','before','after']) &&
      request.resource.data.by == request.auth.uid && request.resource.data.at == request.time &&
      getAfter(/databases/$(database)/documents/tournaments/$(id)/matches/$(request.resource.data.matchId)).data.lastEventId == eventId &&
      validLeagueAudit(id, request.resource.data.matchId,
@@ -91,7 +91,7 @@ service cloud.firestore {
     allow update: if signed() && (
      (request.auth.uid == uid && resource.data.status == 'rejected' && joiningOpen() &&
       !leagueMember(id, uid) && pendingJoin(request.resource.data)) ||
-     (managesTournaments() && resource.data.status == 'pending' &&
+     (managesTournaments() && tournamentOpen(id) && resource.data.status == 'pending' &&
       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','decidedBy','decidedAt']) &&
       request.resource.data.status in ['approved','rejected'] &&
       request.resource.data.decidedBy == request.auth.uid && request.resource.data.decidedAt == request.time &&
@@ -100,7 +100,7 @@ service cloud.firestore {
    }
    match /members/{uid} {
     allow read: if signed() && (tournamentOpen(id) || managesTournaments());
-    allow create: if managesTournaments() &&
+    allow create: if managesTournaments() && tournamentOpen(id) &&
      (!('startAt' in get(tournamentPath(id)).data) || request.time < get(tournamentPath(id)).data.startAt) &&
      request.resource.data.keys().hasOnly(['name']) && request.resource.data.name is string &&
      request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 64;
@@ -109,7 +109,7 @@ service cloud.firestore {
     match /lineups/{uid} {
      allow get: if signed() && (request.auth.uid == uid || managesTournaments());
      allow list: if managesTournaments();
-     allow create, update: if signed() && request.auth.uid == uid &&
+     allow create, update: if signed() && tournamentOpen(id) && request.auth.uid == uid &&
       uid in [get(/databases/$(database)/documents/tournaments/$(id)/matches/$(matchId)).data.homeId,
        get(/databases/$(database)/documents/tournaments/$(id)/matches/$(matchId)).data.awayId] &&
       request.resource.data.keys().hasOnly(['squad','deck','squadName','deckName']) &&
@@ -119,7 +119,7 @@ service cloud.firestore {
       squad(request.resource.data.squad, 3) && validTacticsDeck({'cards': request.resource.data.deck});
     }
     allow read: if signed() && (tournamentOpen(id) || managesTournaments());
-    allow create: if managesTournaments() &&
+    allow create: if managesTournaments() && tournamentOpen(id) &&
      getAfter(tournamentPath(id)).data.scheduled == true &&
      request.resource.data.keys().hasOnly(['id','leg','week','homeId','awayId','status','walkoverAt']) &&
      request.resource.data.id == matchId && request.resource.data.leg in [1,2] &&
@@ -158,8 +158,11 @@ service cloud.firestore {
    allow create: if managesTournaments() && validTournament(request.resource.data) &&
     request.resource.data.status == 'draft' && request.resource.data.createdBy == request.auth.uid &&
     request.resource.data.createdAt == request.time;
-   allow update: if managesTournaments() && validTournament(request.resource.data) &&
+   allow update: if managesTournaments() && resource.data.status != 'closed' && validTournament(request.resource.data) &&
     request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','scheduled','startDate','firstLegEnd','startAt']) &&
+    (request.resource.data.status == resource.data.status ||
+     (resource.data.status == 'draft' && request.resource.data.status == 'open') ||
+     (resource.data.status == 'open' && request.resource.data.status == 'closed')) &&
     (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['scheduled','startDate','firstLegEnd','startAt']) ||
      (!resource.data.get('scheduled', false) && request.resource.data.scheduled == true &&
       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['scheduled','firstLegEnd']) &&

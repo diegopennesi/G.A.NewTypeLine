@@ -92,6 +92,7 @@ export function AccountPage() {
         )}
       </div>
     </section>
+    {uid && <details className="operation-panel account-uid"><summary>Il tuo UID Firebase</summary><code>{uid}</code></details>}
     {notice && <p role="status">{notice}</p>}
     {error && <p className="message error" role="alert">{error}</p>}
     <div className="account-lists">

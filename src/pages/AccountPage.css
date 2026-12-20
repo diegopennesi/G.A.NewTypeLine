@@ -47,3 +47,6 @@
     from { opacity: .65; transform: translateY(6px); }
   }
 }
+.account-uid{margin-block:0}
+.account-uid summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+.account-uid code{overflow-wrap:anywhere}
